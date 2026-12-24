@@ -43,7 +43,7 @@
 
 #ifdef WITH_ANDROID
 #include <android_config.h>
-#else
+#elif !defined(_MSC_VER)	/* only fsck for now, see README.md */
 #define WITH_DUMP
 #define WITH_DEFRAG
 #define WITH_RESIZE
@@ -621,6 +621,11 @@ typedef struct {
 	_max1 > _max2 ? _max1 : _max2; })
 
 #define round_up(x, y)		(((x) + (y) - 1) / (y))
+
+#ifdef _MSC_VER
+#include <msvc_macros.h>
+#endif
+
 /*
  * Copied from fs/f2fs/f2fs.h
  */
@@ -728,6 +733,11 @@ enum {
 #define MAX_NR_FEATURE			32
 
 #define MAX_VOLUME_NAME		512
+
+#ifdef _MSC_VER
+/* __attribute__((packed)) for all on-disk structures up to the pack(pop) */
+#pragma pack(push, 1)
+#endif
 
 /*
  * For superblock
@@ -1421,6 +1431,10 @@ struct f2fs_dentry_block {
 	/* validity bitmap for directory entries in each block */
 	__u8 dentry_bitmap[0]; /* size is SIZE_OF_DENTRY_BITMAP, based on block size */
 };
+
+#ifdef _MSC_VER
+#pragma pack(pop)
+#endif
 
 #define F2FS_DENTRY_BLOCK_DENTRIES(blk) ((struct f2fs_dir_entry *)\
 			&((blk)->dentry_bitmap[SIZE_OF_DENTRY_BITMAP + SIZE_OF_RESERVED]))

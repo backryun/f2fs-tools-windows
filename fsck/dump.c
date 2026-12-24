@@ -36,6 +36,7 @@ const char *seg_type_name[SEG_TYPE_MAX + 1] = {
 	"SEG_TYPE_NONE",
 };
 
+#ifdef WITH_DUMP
 void nat_dump(struct f2fs_sb_info *sbi, nid_t start_nat, nid_t end_nat)
 {
 	struct f2fs_nat_block *nat_block;
@@ -236,6 +237,7 @@ void ssa_dump(struct f2fs_sb_info *sbi, int start_ssa, int end_ssa)
 	}
 	close(fd);
 }
+#endif
 
 static void print_extent(bool last)
 {
@@ -582,6 +584,7 @@ dump_xattr:
 	return ret;
 }
 
+#ifndef _MSC_VER
 static void dump_file(struct f2fs_sb_info *sbi, struct node_info *ni,
 				struct f2fs_node *node_blk, char *path)
 {
@@ -640,6 +643,7 @@ static void dump_folder(struct f2fs_sb_info *sbi, struct node_info *ni,
 	if (!is_root)
 		ASSERT(chdir("..") == 0);
 }
+#endif
 
 static int dump_filesystem(struct f2fs_sb_info *sbi, struct node_info *ni,
 				struct f2fs_node *node_blk, int force, char *base_path,
@@ -697,6 +701,14 @@ static int dump_filesystem(struct f2fs_sb_info *sbi, struct node_info *ni,
 
 	if (!strcasecmp(ans, "y")) {
 dump:
+#ifdef _MSC_VER
+		/*
+		 * The names in the image can hold a backslash or belong to a device,
+		 * so they are not safe as Windows paths.
+		 */
+		MSG(0, "Restoring files to a folder is not supported on Windows yet\n");
+		return -1;
+#else
 		if (is_base) {
 			ASSERT(getcwd(path, sizeof(path)) != NULL);
 #if defined(_WIN32)
@@ -743,6 +755,7 @@ dump:
 #endif
 		if (is_base)
 			ASSERT(chdir(path) == 0);
+#endif
 	}
 	return 0;
 }
@@ -897,7 +910,7 @@ static void dump_data_offset(u32 blk_addr, int ofs_in_node)
 	bidx +=  ofs_in_node;
 
 	setlocale(LC_ALL, "");
-	MSG(0, " - Data offset       : 0x%x (BLOCK), %'u (bytes)\n",
+	MSG(0, " - Data offset       : 0x%x (BLOCK), %" THOUSANDS "u (bytes)\n",
 				bidx, bidx * F2FS_BLKSIZE);
 	free(node_blk);
 }

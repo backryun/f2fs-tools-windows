@@ -40,6 +40,14 @@
 #include <assert.h>
 
 #define EXIT_ERR_CODE		(-1)
+
+/* printf() flag that groups digits by thousands */
+#ifdef _MSC_VER
+#define THOUSANDS ""
+#else
+#define THOUSANDS "'"
+#endif
+
 #define ver_after(a, b) (typecheck(unsigned long long, a) &&            \
 		typecheck(unsigned long long, b) &&                     \
 		((long long)((a) - (b)) > 0))

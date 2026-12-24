@@ -15,6 +15,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include "fsck.h"
 #include "node.h"
@@ -458,6 +460,7 @@ void f2fs_filesize_update(struct f2fs_sb_info *sbi, nid_t ino, u64 filesize)
 	free(inode);
 }
 
+#ifdef WITH_SLOAD
 #define MAX_BULKR_RETRY 5
 int bulkread(int fd, void *rbuf, size_t rsize, bool *eof)
 {
@@ -485,6 +488,7 @@ int bulkread(int fd, void *rbuf, size_t rsize, bool *eof)
 		*eof = (cur == 0);
 	return n;
 }
+#endif
 
 u64 f2fs_fix_mutable(struct f2fs_sb_info *sbi, nid_t ino, pgoff_t offset,
 		unsigned int compressed)
@@ -606,6 +610,7 @@ exit:
 	free(inode);
 }
 
+#ifdef WITH_SLOAD
 int f2fs_build_file(struct f2fs_sb_info *sbi, struct dentry *de)
 {
 	int fd, n = -1;
@@ -763,6 +768,7 @@ int f2fs_build_file(struct f2fs_sb_info *sbi, struct dentry *de)
 		de->uid, de->gid, de->capabilities, de->size, de->pino);
 	return 0;
 }
+#endif
 
 int update_block(struct f2fs_sb_info *sbi, void *buf, u32 *blkaddr,
 		struct f2fs_node *node_blk)

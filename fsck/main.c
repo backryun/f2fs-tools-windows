@@ -256,7 +256,11 @@ static void add_default_options(void)
 void f2fs_parse_options(int argc, char *argv[])
 {
 	int option = 0;
+#ifdef _MSC_VER
+	char *prog = f2fs_program_name(argv[0]);
+#else
 	char *prog = basename(argv[0]);
+#endif
 	int err = NOERROR;
 #ifdef WITH_ANDROID
 	int i;
@@ -265,6 +269,13 @@ void f2fs_parse_options(int argc, char *argv[])
 	for (i = 0; i < strlen(prog); i++) {
 		if (prog[i] == '_')
 			prog[i] = '.';
+	}
+#endif
+#ifdef _MSC_VER
+	if (strcmp("fsck.f2fs", prog)) {
+		MSG(0, "\tError: %s is not supported on Windows yet. "
+			"The program must be named fsck.f2fs.exe.\n", prog);
+		exit(1);
 	}
 #endif
 	if (argc < 2) {

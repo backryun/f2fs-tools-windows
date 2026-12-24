@@ -1,0 +1,2 @@
+# WSL runs this script, so it must not get CRLF line endings.
+*.sh text eol=lf

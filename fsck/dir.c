@@ -693,6 +693,10 @@ static int cmp_from_devino(const void *a, const void *b) {
 struct hardlink_cache_entry *f2fs_search_hardlink(struct f2fs_sb_info *sbi,
 						struct dentry *de)
 {
+#ifndef WITH_SLOAD	/* nobody else sets from_devino */
+	ASSERT(0);
+	return NULL;
+#else
 	struct hardlink_cache_entry *find_hardlink = NULL;
 	struct hardlink_cache_entry *found_hardlink = NULL;
 	void *search_result;
@@ -713,6 +717,7 @@ struct hardlink_cache_entry *f2fs_search_hardlink(struct f2fs_sb_info *sbi,
 		free(find_hardlink);
 
 	return found_hardlink;
+#endif
 }
 
 int f2fs_create(struct f2fs_sb_info *sbi, struct dentry *de)
