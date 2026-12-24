@@ -72,6 +72,11 @@ be the same.
 make the library it needs. The Linux tools run in a namespace with an empty
 `/proc/version`, as the images would differ in the kernel version otherwise.
 
+Some broken images make the original code read outside of its buffers. How
+`fsck.f2fs` ends then depends on what is in memory, so a case with random changes
+or an injected value can differ between the systems, and one of them can crash.
+A Linux build with `-fsanitize=address` shows whether a case is one of these.
+
 ## Following the original
 
 `master` is the original history, and `windows` has the changes as commits on
