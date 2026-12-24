@@ -1,0 +1,1 @@
+/* compat.h declares what the tools need from this header. */

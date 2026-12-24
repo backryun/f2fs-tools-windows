@@ -1,0 +1,1 @@
+/* Nothing from this header is needed on Windows. */
