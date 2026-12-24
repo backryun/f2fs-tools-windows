@@ -12,6 +12,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include "fsck.h"
 #include "node.h"
@@ -585,7 +587,7 @@ int convert_inline_dentry(struct f2fs_sb_info *sbi, struct f2fs_node *node,
 	struct f2fs_inode *inode = &(node->i);
 	unsigned int dir_level = node->i.i_dir_level;
 	nid_t ino = le32_to_cpu(F2FS_NODE_FOOTER(node)->ino);
-	char inline_data[MAX_INLINE_DATA(node)];
+	char inline_data[F2FS_MAX_BLKSIZE];
 	struct dnode_of_data dn;
 	struct f2fs_dentry_ptr d;
 	unsigned long bit_pos = 0;

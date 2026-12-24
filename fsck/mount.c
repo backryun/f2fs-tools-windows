@@ -7,6 +7,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include "fsck.h"
 #include "node.h"
@@ -381,10 +383,10 @@ void print_inode_info(struct f2fs_sb_info *sbi,
 	if (!xattr_addr)
 		goto out;
 
-	last_base_addr = (void *)xattr_addr + XATTR_SIZE(&node->i);
+	last_base_addr = (char *)xattr_addr + XATTR_SIZE(&node->i);
 
 	list_for_each_xattr(ent, xattr_addr) {
-		if ((void *)(ent) + sizeof(__u32) > last_base_addr ||
+		if ((void *)((char *)(ent) + sizeof(__u32)) > last_base_addr ||
 			(void *)XATTR_NEXT_ENTRY(ent) > last_base_addr) {
 			MSG(0, "xattr entry crosses the end of xattr space\n");
 			break;
@@ -1188,7 +1190,7 @@ int sanity_check_raw_super(struct f2fs_super_block *sb, enum SB_ADDR sb_addr)
 
 int validate_super_block(struct f2fs_sb_info *sbi, enum SB_ADDR sb_addr)
 {
-	char buf[F2FS_BLKSIZE];
+	char buf[F2FS_MAX_BLKSIZE];
 
 	sbi->raw_super = malloc(sizeof(struct f2fs_super_block));
 	if (!sbi->raw_super)
@@ -3088,7 +3090,7 @@ int find_next_free_block(struct f2fs_sb_info *sbi, u64 *to, int left,
 	if (c.zoned_model == F2FS_ZONED_HM && !new_sec) {
 		struct curseg_info *curseg = CURSEG_I(sbi, want_type);
 		unsigned int segs_per_zone = sbi->segs_per_sec * sbi->secs_per_zone;
-		char buf[F2FS_SUM_BLKSIZE];
+		char buf[F2FS_MAX_BLKSIZE];
 		int ret;
 
 		*to = NEXT_FREE_BLKADDR(sbi, curseg);
@@ -3190,7 +3192,7 @@ void move_one_curseg_info(struct f2fs_sb_info *sbi, u64 from, int left,
 {
 	struct f2fs_super_block *sb = F2FS_RAW_SUPER(sbi);
 	struct curseg_info *curseg = CURSEG_I(sbi, i);
-	char buf[F2FS_SUM_BLKSIZE];
+	char buf[F2FS_MAX_BLKSIZE];
 	u32 old_segno;
 	u64 to;
 	int ret;

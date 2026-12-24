@@ -7,6 +7,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include "fsck.h"
 #include "xattr.h"
@@ -874,14 +876,14 @@ int chk_extended_attributes(struct f2fs_sb_info *sbi, u32 nid,
 	xattr = read_all_xattrs(sbi, inode, false);
 	ASSERT(xattr);
 
-	last_base_addr = (void *)xattr + xattr_size;
+	last_base_addr = (char *)xattr + xattr_size;
 
 	list_for_each_xattr(ent, xattr) {
-		if ((void *)(ent) + sizeof(__u32) > last_base_addr ||
+		if ((void *)((char *)(ent) + sizeof(__u32)) > last_base_addr ||
 			(void *)XATTR_NEXT_ENTRY(ent) > last_base_addr) {
 			ASSERT_MSG("[0x%x] last xattr entry (offset: %lx) "
 					"crosses the boundary",
-					nid, (long int)((void *)ent - xattr));
+					nid, (long int)((char *)ent - (char *)xattr));
 			need_fix = true;
 			break;
 		}
@@ -2722,7 +2724,7 @@ static void fix_checksum(struct f2fs_sb_info *sbi)
 	struct f2fs_checkpoint *cp = F2FS_CKPT(sbi);
 	struct f2fs_nm_info *nm_i = NM_I(sbi);
 	struct sit_info *sit_i = SIT_I(sbi);
-	void *bitmap_offset;
+	unsigned char *bitmap_offset;
 
 	if (!c.fix_chksum)
 		return;

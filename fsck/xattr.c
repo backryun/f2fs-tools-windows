@@ -12,6 +12,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include "fsck.h"
 #include "node.h"
@@ -42,9 +44,9 @@ void *read_all_xattrs(struct f2fs_sb_info *sbi, struct f2fs_node *inode,
 		int ret;
 
 		get_node_info(sbi, xnid, &ni);
-		ret = dev_read_block(txattr_addr + inline_size, ni.blk_addr);
+		ret = dev_read_block((char *)txattr_addr + inline_size, ni.blk_addr);
 		ASSERT(ret >= 0);
-		memset(txattr_addr + inline_size + F2FS_BLKSIZE -
+		memset((char *)txattr_addr + inline_size + F2FS_BLKSIZE -
 				sizeof(struct node_footer), 0,
 				sizeof(struct node_footer));
 	}
@@ -66,7 +68,7 @@ static struct f2fs_xattr_entry *__find_xattr(void *base_addr,
 	struct f2fs_xattr_entry *entry;
 
 	list_for_each_xattr(entry, base_addr) {
-		if ((void *)(entry) + sizeof(__u32) > last_base_addr ||
+		if ((void *)((char *)(entry) + sizeof(__u32)) > last_base_addr ||
 			(void *)XATTR_NEXT_ENTRY(entry) > last_base_addr) {
 			MSG(0, "xattr entry crosses the end of xattr space\n");
 			return NULL;
@@ -125,7 +127,7 @@ void write_all_xattrs(struct f2fs_sb_info *sbi,
 
 	/* write to xattr node block */
 	xattr_addr = (void *)xattr_node;
-	memcpy(xattr_addr, txattr_addr + inline_size,
+	memcpy(xattr_addr, (char *)txattr_addr + inline_size,
 			F2FS_BLKSIZE - sizeof(struct node_footer));
 	se = get_seg_entry(sbi, GET_SEGNO(sbi, blkaddr));
 	ret = xattrblk_alloced ? dev_write_block(xattr_node, blkaddr,
@@ -177,7 +179,7 @@ int f2fs_setxattr(struct f2fs_sb_info *sbi, nid_t ino, int index, const char *na
 	base_addr = read_all_xattrs(sbi, inode, true);
 	ASSERT(base_addr);
 
-	last_base_addr = (void *)base_addr + XATTR_SIZE(&inode->i);
+	last_base_addr = (char *)base_addr + XATTR_SIZE(&inode->i);
 
 	here = __find_xattr(base_addr, last_base_addr, index, len, name);
 	if (!here) {

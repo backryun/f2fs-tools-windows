@@ -10,6 +10,8 @@
  *  : add quick-buffer for sload compression support
  *
  * Dual licensed under the GPL or LGPL version 2 licenses.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -367,7 +369,7 @@ static int dcache_update_rw(void *buf, __u64 offset,
 
 		/* next block */
 		++blk;
-		buf += cur_size;
+		buf = (char *)buf + cur_size;
 		start += F2FS_BLKSIZE;
 		byte_count -= cur_size;
 		addr_in_blk = 0;

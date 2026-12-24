@@ -2,6 +2,8 @@
  *
  * Various things common for all utilities
  *
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 
 #ifndef __QUOTA_COMMON_H__
@@ -15,14 +17,14 @@
 # endif
 #endif
 
-#define log_err(format, arg ...)					\
+#define log_err(format, ...)					\
 	fprintf(stderr, "[ERROR] %s:%d:%s:: " format "\n",		\
-		__FILE__, __LINE__, __func__, ## arg)
+		__FILE__, __LINE__, __func__, ##__VA_ARGS__)
 
 #ifdef DEBUG_QUOTA
-# define log_debug(format, arg ...)					\
+# define log_debug(format, ...)					\
 	fprintf(stderr, "[DEBUG] %s:%d:%s:: " format "\n",		\
-		__FILE__, __LINE__, __func__, ## arg)
+		__FILE__, __LINE__, __func__, ##__VA_ARGS__)
 #else
 # define log_debug(...)
 #endif

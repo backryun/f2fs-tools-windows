@@ -7,6 +7,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include <inttypes.h>
 
@@ -280,7 +282,7 @@ static void dump_folder_contents(struct f2fs_sb_info *sbi, u8 *bitmap,
 
 static void dump_data_blk(struct f2fs_sb_info *sbi, __u64 offset, u32 blkaddr, int type)
 {
-	char buf[F2FS_BLKSIZE];
+	char buf[F2FS_MAX_BLKSIZE];
 
 	if (c.show_file_map) {
 		if (c.show_file_map_max_offset < offset) {
@@ -676,7 +678,7 @@ static int dump_filesystem(struct f2fs_sb_info *sbi, struct node_info *ni,
 		MSG(force, "File has nodump flag\n\n");
 		return -1;
 	}
-	base_path = base_path ?: "./lost_found";
+	base_path = base_path ? base_path : "./lost_found";
 	if (force)
 		goto dump;
 
