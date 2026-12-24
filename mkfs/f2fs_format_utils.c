@@ -5,6 +5,8 @@
  *             http://www.samsung.com/
  *
  * Dual licensed under the GPL or LGPL version 2 licenses.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -105,6 +107,21 @@ static int trim_device(int i)
 	}
 #endif
 	free(stat_buf);
+	return 0;
+}
+#elif defined(_MSC_VER)
+static int trim_device(int i)
+{
+	struct device_info *dev = c.devices + i;
+
+	if (dev->alias_filename) {
+		MSG(0, "Info: [%s] Skip Discarding as aliased\n", dev->path);
+		return 0;
+	}
+
+	MSG(0, "Info: [%s] Discarding device\n", dev->path);
+	if (f2fs_zero_image(dev->fd, dev->total_sectors * dev->sector_size))
+		MSG(0, "Info: Cannot zero the image, its old data stays\n");
 	return 0;
 }
 #else

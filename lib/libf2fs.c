@@ -5,6 +5,8 @@
  *             http://www.samsung.com/
  *
  * Dual licensed under the GPL or LGPL version 2 licenses.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include <f2fs_fs.h>
 #include <stdio.h>
@@ -739,6 +741,7 @@ static int is_mounted(const char *mpt, const char *device)
 }
 #endif
 
+#ifndef _MSC_VER	/* win32/image.c has its own */
 int f2fs_dev_is_umounted(char *path)
 {
 #ifdef _WIN32
@@ -866,6 +869,7 @@ int f2fs_dev_is_umounted(char *path)
 	return ret;
 #endif
 }
+#endif
 
 int f2fs_devs_are_umounted(void)
 {
@@ -936,7 +940,9 @@ void get_kernel_uname_version(__u8 *version)
 #define BLKSSZGET	DKIOCGETBLOCKCOUNT
 #endif /* APPLE_DARWIN */
 
-#ifndef _WIN32
+#if defined(_MSC_VER)
+/* win32/image.c has get_device_info(). */
+#elif !defined(_WIN32)
 static int open_check_fs(char *path, int flag)
 {
 	if (c.func != DUMP && (c.func != FSCK || c.fix_on || c.auto_fix))
