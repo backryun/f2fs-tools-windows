@@ -550,7 +550,7 @@ void f2fs_parse_options(int argc, char *argv[])
 				dump_opt.base_path = absolute_path(optarg);
 				break;
 			case 'P':
-#if defined(__MINGW32__)
+#if defined(_WIN32)
 				MSG(0, "-P not supported for Windows\n");
 				err = EWRONG_OPT;
 #else
@@ -558,7 +558,7 @@ void f2fs_parse_options(int argc, char *argv[])
 #endif
 				break;
 			case 'L':
-#if defined(__MINGW32__)
+#if defined(_WIN32)
 				MSG(0, "-L not supported for Windows\n");
 				err = EWRONG_OPT;
 #else
@@ -929,7 +929,7 @@ void f2fs_parse_options(int argc, char *argv[])
 #endif /* WITH_INJECT */
 	}
 
-#if defined(__MINGW32__)
+#if defined(_WIN32)
 	if (c.need_whint) {
 		MSG(0, "-H not supported for Windows\n");
 		err = EWRONG_OPT;

@@ -326,7 +326,7 @@ static void dump_data_blk(struct f2fs_sb_info *sbi, __u64 offset, u32 blkaddr, i
 
 		dump_folder_contents(sbi, d->dentry_bitmap, F2FS_DENTRY_BLOCK_DENTRIES(d),
 					F2FS_DENTRY_BLOCK_FILENAMES(d), NR_DENTRY_IN_BLOCK);
-#if !defined(__MINGW32__)
+#if !defined(_WIN32)
 	} if (S_ISLNK(type)) {
 		dev_write_symlink(buf, c.dump_sym_target_len);
 #endif
@@ -504,7 +504,7 @@ static int dump_inode_blk(struct f2fs_sb_info *sbi, u32 nid,
 	if ((node_blk->i.i_inline & F2FS_INLINE_DATA)) {
 		DBG(3, "ino[0x%x] has inline data!\n", nid);
 		/* recover from inline data */
-#if !defined(__MINGW32__)
+#if !defined(_WIN32)
 		if (S_ISLNK(type) && c.preserve_symlinks) {
 			dev_write_symlink(inline_data_addr(node_blk), c.dump_sym_target_len);
 		} else
@@ -604,7 +604,7 @@ static void dump_file(struct f2fs_sb_info *sbi, struct node_info *ni,
 static void dump_link(struct f2fs_sb_info *sbi, struct node_info *ni,
 				struct f2fs_node *node_blk, char *name)
 {
-#if defined(__MINGW32__)
+#if defined(_WIN32)
 	dump_file(sbi, ni, node_blk, name);
 #else
 	struct f2fs_inode *inode = &node_blk->i;
@@ -622,7 +622,7 @@ static void dump_folder(struct f2fs_sb_info *sbi, struct node_info *ni,
 				struct f2fs_node *node_blk, char *path, int is_root)
 {
 	if (!is_root) {
-#if defined(__MINGW32__)
+#if defined(_WIN32)
 		if (mkdir(path) < 0 && errno != EEXIST) {
 			MSG(0, "Failed to create directory %s\n", path);
 			return;
@@ -699,7 +699,7 @@ static int dump_filesystem(struct f2fs_sb_info *sbi, struct node_info *ni,
 dump:
 		if (is_base) {
 			ASSERT(getcwd(path, sizeof(path)) != NULL);
-#if defined(__MINGW32__)
+#if defined(_WIN32)
 			ret = mkdir(base_path);
 #else
 			ret = mkdir(base_path, 0777);
@@ -729,7 +729,7 @@ dump:
 			dump_link(sbi, ni, node_blk, name);
 		}
 
-#if !defined(__MINGW32__)
+#if !defined(_WIN32)
 		/* fix up mode/owner */
 		if (c.preserve_perms) {
 			if (is_root) {

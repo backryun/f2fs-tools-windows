@@ -634,7 +634,7 @@ static int __dev_write(void *buf, __u64 offset, size_t len, enum rw_hint whint)
 	if (fd < 0)
 		return fd;
 
-#if ! defined(__MINGW32__)
+#if !defined(_WIN32)
 	if (c.need_whint && (c.whint != whint)) {
 		u64 hint = whint;
 		int ret;
@@ -698,7 +698,7 @@ int dev_write_dump(void *buf, __u64 offset, size_t len)
 	return 0;
 }
 
-#if !defined(__MINGW32__)
+#if !defined(_WIN32)
 int dev_write_symlink(char *buf, size_t len)
 {
 	buf[len] = 0;

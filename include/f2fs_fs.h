@@ -1714,7 +1714,7 @@ extern enum rw_hint f2fs_io_type_to_rw_hint(int);
 extern int dev_write(void *, __u64, size_t, enum rw_hint);
 extern int dev_write_block(void *, __u64, enum rw_hint);
 extern int dev_write_dump(void *, __u64, size_t);
-#if !defined(__MINGW32__)
+#if !defined(_WIN32)
 extern int dev_write_symlink(char *, size_t);
 #endif
 /* All bytes in the buffer must be 0 use dev_fill(). */
