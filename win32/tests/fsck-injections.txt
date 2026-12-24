@@ -1,0 +1,70 @@
+--sb 1 --mb magic --val 0
+--sb 2 --mb magic --val 0
+--sb 0 --mb s_stop_reason --idx 0 --val 1
+--sb 0 --mb s_stop_reason --idx 4 --val 1
+--sb 0 --mb s_errors --idx 1 --val 1
+--sb 0 --mb feature --val 0
+--cp 1 --mb crc --val 0
+--cp 2 --mb crc --val 0
+--cp 0 --mb checkpoint_ver --val 0x100
+--cp 0 --mb ckpt_flags --val 0x10
+--cp 0 --mb ckpt_flags --val 0x0
+--cp 0 --mb ckpt_flags --val 0x811
+--cp 0 --mb cur_node_segno --idx 0 --val 0x7
+--cp 0 --mb cur_node_segno --idx 1 --val 0xffffffff
+--cp 0 --mb cur_node_blkoff --idx 0 --val 0
+--cp 0 --mb cur_data_segno --idx 1 --val 0x4
+--cp 0 --mb cur_data_blkoff --idx 0 --val 511
+--cp 0 --mb alloc_type --idx 0 --val 1
+--cp 0 --mb elapsed_time --val 1
+--nat 0 --mb ino --nid 3 --val 5
+--nat 0 --mb block_addr --nid 3 --val 0
+--nat 0 --mb block_addr --nid 4 --val 1
+--nat 0 --mb block_addr --nid 5 --val 0xffffffff
+--nat 0 --mb block_addr --nid 6 --val 0x2001
+--nat 0 --mb ino --nid 7 --val 0
+--nat 0 --mb version --nid 4 --val 3
+--node --mb nid --nid 4 --val 9
+--node --mb ino --nid 4 --val 9
+--node --mb flag --nid 5 --val 7
+--node --mb cp_ver --nid 5 --val 1
+--node --mb next_blkaddr --nid 5 --val 0xffffffff
+--node --mb i_mode --nid 4 --val 0
+--node --mb i_mode --nid 5 --val 0xa1ff
+--node --mb i_mode --nid 3 --val 0x81a4
+--node --mb i_advise --nid 5 --val 0xff
+--node --mb i_inline --nid 4 --val 0
+--node --mb i_inline --nid 5 --val 0x7f
+--node --mb i_links --nid 3 --val 9
+--node --mb i_links --nid 4 --val 0
+--node --mb i_links --nid 5 --val 7
+--node --mb i_size --nid 3 --val 0
+--node --mb i_size --nid 4 --val 0xffffffffffff
+--node --mb i_size --nid 5 --val 1
+--node --mb i_blocks --nid 3 --val 0
+--node --mb i_blocks --nid 5 --val 0xffffffffffffffff
+--node --mb i_xattr_nid --nid 4 --val 3
+--node --mb i_xattr_nid --nid 5 --val 0x7fffffff
+--node --mb i_ext.fofs --nid 5 --val 77
+--node --mb i_ext.blk_addr --nid 5 --val 1
+--node --mb i_ext.len --nid 5 --val 0xffffffff
+--node --mb i_extra_isize --nid 4 --val 1
+--node --mb i_extra_isize --nid 5 --val 0xffff
+--node --mb i_inline_xattr_size --nid 5 --val 0xffff
+--node --mb i_inode_checksum --nid 4 --val 0
+--node --mb i_compr_blocks --nid 5 --val 99
+--node --mb i_addr --nid 3 --idx 0 --val 0
+--node --mb i_addr --nid 5 --idx 0 --val 0xffffffff
+--node --mb i_addr --nid 6 --idx 1 --val 0x1
+--node --mb i_addr --nid 7 --idx 0 --val 0xfffffffe
+--node --mb i_nid --nid 5 --idx 0 --val 3
+--node --mb i_nid --nid 6 --idx 4 --val 0x7fffffff
+--dent --mb d_bitmap --nid 3 --val 0
+--dent --mb d_hash --nid 4 --val 0
+--dent --mb d_hash --nid 5 --val 0
+--dent --mb d_ino --nid 4 --val 0x7fffffff
+--dent --mb d_ino --nid 5 --val 3
+--dent --mb d_ftype --nid 4 --val 9
+--dent --mb d_ftype --nid 5 --val 2
+--dent --dots 1 --mb d_ino --nid 3 --val 7
+--dent --dots 2 --mb d_ino --nid 3 --val 7

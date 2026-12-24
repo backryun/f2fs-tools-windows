@@ -1,0 +1,94 @@
+# name; files; mkfs.f2fs arguments
+#
+# {b} runs the case with 4 KiB blocks, and with 16 KiB blocks and files of four
+# times the size, which have as many segments. Files may have a fill byte: old
+# data that a format must clear or leave alone like Linux. Both tools must fail
+# in a case called "refuse-", and work in all others.
+# -r -T -U and -R are added unless the arguments start with "!".
+
+plain; img=256M; -b {b} img
+default-owner; img=128M; ! -b {b} -r -T 1700000000 -U 01234567-89ab-cdef-0123-456789abcdef img
+late-options; img=128M; img -b {b} -l late
+min-size; img=48M; -b {b} img
+odd-size; img=134225409; -b {b} img
+large-4096; img=17G; -b 4096 img
+large-16384; img=5G; -b 16384 img
+large-nat-4096; img=5G; -b 4096 -i img
+large-nat-16384; img=5G; -b 16384 -i img
+sectors-4096; img=512M/a5; -b 4096 img 409600
+sectors-16384; img=2G; -b 16384 img 2097152
+sector-size; img=512M; -b {b} -w 4096 img 131072
+
+encrypt; img=128M; -b {b} -O encrypt img
+extra_attr; img=128M; -b {b} -O extra_attr img
+project_quota; img=128M; -b {b} -O extra_attr,project_quota img
+inode_checksum; img=128M; -b {b} -O extra_attr,inode_checksum img
+flexible_inline_xattr; img=128M; -b {b} -O extra_attr,flexible_inline_xattr img
+quota; img=128M; -b {b} -O quota img
+inode_crtime; img=128M; -b {b} -O extra_attr,inode_crtime img
+lost_found; img=128M; -b {b} -O lost_found img
+verity; img=128M; -b {b} -O verity img
+sb_checksum; img=128M; -b {b} -O sb_checksum img
+compression; img=128M; -b {b} -O extra_attr,compression img
+ro; img=128M; -b {b} -O ro img
+packed_ssa; img=128M; -b {b} -O packed_ssa img
+all; img=512M; -b {b} -O encrypt,extra_attr,project_quota,inode_checksum,flexible_inline_xattr,quota,inode_crtime,lost_found,verity,sb_checksum,compression,packed_ssa -C utf8 img
+all-ro; img=256M; -b {b} -O ro,extra_attr,inode_checksum,sb_checksum,compression,inode_crtime,lost_found img
+wide; img=512M; -b {b} -f -t 0 -w 512 -l F2FS-WIDE -O extra_attr,inode_checksum,sb_checksum,inode_crtime,flexible_inline_xattr,compression,verity,packed_ssa img
+
+casefold; img=128M; -b {b} -C utf8 img
+casefold-strict; img=128M; -b {b} -C utf8:strict img
+casefold-hashonly; img=128M; -b {b} -C utf8:hashonly img
+casefold-nohashonly; img=128M; -b {b} -C utf8:nohashonly -O lost_found img
+android; img=512M; -b {b} -g android img
+android-casefold; img=512M; -b {b} -g android -C utf8 -O sb_checksum,inode_checksum img
+android-ro; img=128M; -b {b} -g android -O ro img
+
+label; img=128M; -b {b} -l F2FS-label_1 img
+label-korean; img=128M; -b {b} -l 한글이름 img
+label-emoji; img=128M; -b {b} -l 디스크💾é img
+extensions; img=128M; -b {b} -e abc,def,longext1 -E hot1,hot2 img
+owner; img=128M; ! -b {b} -r -T 1700000000 -U 01234567-89AB-CDEF-0123-456789ABCDEF -R 1000:4294967294 -O lost_found img
+time-64bit; img=128M; ! -b {b} -r -T 5000000000 -U ffffffff-ffff-ffff-ffff-ffffffffffff -R 0:0 -O extra_attr,inode_crtime img
+time-hex; img=128M; ! -b {b} -r -T 0x65000000 -U 00000000-0000-0000-0000-000000000000 -R 0:0 img
+bitmap; img=512M; -b {b} -i -O extra_attr,inode_checksum img
+sections; img=1G; -b {b} -s 4 img
+zones; img=1G; -b {b} -s 2 -z 4 img
+overprovision; img=1G; -b {b} -o 7.5 img
+write-hint; img=128M; -b {b} -H img
+heap; img=128M; -b {b} -a 1 img
+debug; img=128M; -b {b} -d 3 -O quota,lost_found img
+quiet; img=128M; -b {b} -q img
+
+old-data-trim; img=128M/a5; -b {b} img
+old-data-notrim; img=128M/a5; -b {b} -t 0 -O lost_found img
+old-data-quota; img=128M/5a; -b {b} -t 0 -O extra_attr,project_quota,compression,sb_checksum img
+two-files; img=256M,dev1=192M/a5; -b {b} -c dev1 img
+three-files; img=256M,dev1=130M,dev2=1G; -b {b} -c dev1 -c dev2 -O lost_found,sb_checksum img
+alias; img=256M,dev1=128M/a5; -b {b} -c dev1@dev1 -O extra_attr img
+alias-notrim; img=256M,dev1=128M/a5,dev2=128M; -b {b} -t 0 -c dev1@dev1 -c dev2 img
+
+operands-only; img=128M; -b {b} -- img
+version; img=64M; ! -V
+
+refuse-too-small; img=8M; -b {b} img
+refuse-empty; img=0; -b {b} img
+refuse-missing; other=1M; -b {b} img
+refuse-no-device; img=64M; ! -b {b}
+refuse-bad-block-size; img=64M; -b 5000 img
+refuse-bad-feature; img=64M; -O nonsense img
+refuse-bad-uuid; img=64M; ! -r -U 01234567-89ab-cdef-0123-456789abcde img
+refuse-bad-uuid-digit; img=64M; ! -r -U 01234567-89ab-cdef-0123-456789abcdeg img
+refuse-bad-encoding; img=64M; -C latin1 img
+refuse-bad-encoding-flag; img=64M; -C utf8:nonsense img
+refuse-bad-option; img=64M; -Y img
+refuse-missing-argument; img=64M; ! img -b
+refuse-need-extra-attr; img=64M; -O inode_checksum img
+refuse-quota-need-extra-attr; img=64M; -O project_quota img
+refuse-bad-owner; img=64M; ! -R root img
+refuse-bad-alias; img=256M,dev1=128M; -c dev1@other img
+refuse-zoned; img=256M; -m img
+refuse-reserved-sections; img=256M; -Z 8 img
+refuse-help; img=64M; ! --help
+refuse-help-short; img=64M; ! --he
+refuse-bad-long-option; img=64M; ! --nonsense img
