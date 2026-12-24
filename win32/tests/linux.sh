@@ -11,7 +11,10 @@
 # has none).
 set -eu
 if [ "${1:-}" != inside ]; then
-	exec unshare -rm bash "$0" inside "$@"
+	# Windows does not get back soon what WSL uses as file cache, so limit it.
+	limit="systemd-run --user --scope --quiet --property=MemoryMax=2G"
+	$limit true 2> /dev/null || limit=
+	exec $limit unshare -rm bash "$0" inside "$@"
 fi
 shift
 command=$1 tools=$2 shared=$3 jobs=$4
