@@ -5,6 +5,8 @@
  * Written by: Damien Le Moal <damien.lemoal@wdc.com>
  *
  * Dual licensed under the GPL or LGPL version 2 licenses.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 
 #include <f2fs_fs.h>
@@ -631,7 +633,18 @@ int f2fs_finish_zone(int i, void *UNUSED(blkzone))
 
 uint32_t f2fs_get_usable_segments(struct f2fs_super_block *sb)
 {
-	return get_sb(segment_count_main);
+	/* the same count as above when no device is zoned */
+	uint32_t usable_segs = 0;
+	int i;
+
+	if (c.func == RESIZE)
+		return get_sb(segment_count_main);
+
+	for (i = 0; i < c.ndevs; i++)
+		usable_segs += c.devices[i].total_segments;
+	usable_segs -= (get_sb(main_blkaddr) - get_sb(segment0_blkaddr)) >>
+						get_sb(log_blocks_per_seg);
+	return usable_segs;
 }
 #endif
 
