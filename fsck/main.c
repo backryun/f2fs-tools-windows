@@ -20,6 +20,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include "fsck.h"
 #include <libgen.h>
@@ -836,7 +838,7 @@ void f2fs_parse_options(int argc, char *argv[])
 				c.mount_point = (char *)optarg;
 				break;
 			case 'T':
-				c.fixed_time = strtoul(optarg, &p, 0);
+				c.fixed_time = strtoull(optarg, &p, 0);
 				break;
 			case 'V':
 				show_version(prog);

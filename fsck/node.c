@@ -12,6 +12,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include "fsck.h"
 #include "node.h"
@@ -173,14 +175,14 @@ block_t new_node_block(struct f2fs_sb_info *sbi,
  *
  * By default, it sets inline_xattr and inline_data
  */
-static int get_node_path(struct f2fs_node *node, long block,
+static int get_node_path(struct f2fs_node *node, int64_t block,
 				int offset[4], unsigned int noffset[4])
 {
-	const long direct_index = ADDRS_PER_INODE(&node->i);
-	const long direct_blks = ADDRS_PER_BLOCK(&node->i);
-	const long dptrs_per_blk = NIDS_PER_BLOCK;
-	const long indirect_blks = ADDRS_PER_BLOCK(&node->i) * NIDS_PER_BLOCK;
-	const long dindirect_blks = indirect_blks * NIDS_PER_BLOCK;
+	const int64_t direct_index = ADDRS_PER_INODE(&node->i);
+	const int64_t direct_blks = ADDRS_PER_BLOCK(&node->i);
+	const int64_t dptrs_per_blk = NIDS_PER_BLOCK;
+	const int64_t indirect_blks = ADDRS_PER_BLOCK(&node->i) * NIDS_PER_BLOCK;
+	const int64_t dindirect_blks = indirect_blks * NIDS_PER_BLOCK;
 	int n = 0;
 	int level = 0;
 

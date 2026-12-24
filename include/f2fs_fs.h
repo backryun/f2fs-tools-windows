@@ -13,6 +13,8 @@
  *
  * The byteswap codes are copied from:
  *   samba_3_master/lib/ccan/endian/endian.h under LGPL 2.1
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #ifndef __F2FS_FS_H__
 #define __F2FS_FS_H__
@@ -121,7 +123,11 @@ typedef uint16_t	u16;
 typedef uint8_t		u8;
 typedef u32		block_t;
 typedef u32		nid_t;
+#ifdef _WIN32	/* long has 32 bits */
+typedef u64		pgoff_t;
+#else
 typedef unsigned long	pgoff_t;
+#endif
 typedef unsigned short	umode_t;
 
 #ifndef HAVE_LINUX_TYPES_H

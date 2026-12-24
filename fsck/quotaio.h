@@ -13,6 +13,8 @@
  * Jan Kara <jack@suse.cz>
  *
  * Hyojun Kim <hyojun@google.com> - Ported to f2fs-tools
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 
 #ifndef GUARD_QUOTAIO_H
@@ -125,9 +127,9 @@ struct quota_handle {
 	int qh_file_flags;
 	int qh_io_flags;	/* IO flags for file */
 	struct quota_file qh_qf;
-	unsigned int (*read)(struct quota_file *qf, long offset,
+	unsigned int (*read)(struct quota_file *qf, off_t offset,
 			 void *buf, unsigned int size);
-	unsigned int (*write)(struct quota_file *qf, long offset,
+	unsigned int (*write)(struct quota_file *qf, off_t offset,
 			  void *buf, unsigned int size);
 	struct quotafile_ops *qh_ops;	/* Operations on quotafile */
 	struct util_dqinfo qh_info;	/* Generic quotafile info */

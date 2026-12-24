@@ -770,8 +770,8 @@ void dump_node_scan_disk(struct f2fs_sb_info *sbi, nid_t nid)
 
 	node_blk = calloc(F2FS_BLKSIZE, 1);
 	ASSERT(node_blk);
-	MSG(0, "Info: scan all nid: %u from block_addr [%lu: %lu]\n",
-			nid, start_blkaddr, end_blkaddr);
+	MSG(0, "Info: scan all nid: %u from block_addr [%"PRIu64": %"PRIu64"]\n",
+			nid, (u64)start_blkaddr, (u64)end_blkaddr);
 
 	for (blkaddr = start_blkaddr; blkaddr < end_blkaddr; blkaddr++) {
 		struct seg_entry *se = get_seg_entry(sbi, GET_SEGNO(sbi, blkaddr));
@@ -783,7 +783,7 @@ void dump_node_scan_disk(struct f2fs_sb_info *sbi, nid_t nid)
 		if (le32_to_cpu(F2FS_NODE_FOOTER(node_blk)->ino) != nid ||
 				le32_to_cpu(F2FS_NODE_FOOTER(node_blk)->nid) != nid)
 			continue;
-		MSG(0, "Info: nid: %u, blkaddr: %lu\n", nid, blkaddr);
+		MSG(0, "Info: nid: %u, blkaddr: %"PRIu64"\n", nid, (u64)blkaddr);
 		MSG(0, "node_blk.footer.flag [0x%x]\n", le32_to_cpu(F2FS_NODE_FOOTER(node_blk)->flag));
 		MSG(0, "node_blk.footer.cp_ver [%x]\n", (u32)(cpver_of_node(node_blk)));
 		print_inode_info(sbi, node_blk, 0);

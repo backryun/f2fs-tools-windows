@@ -5,6 +5,8 @@
  *             http://www.samsung.com/
  *
  * Dual licensed under the GPL or LGPL version 2 licenses.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -313,7 +315,7 @@ static void f2fs_parse_options(int argc, char *argv[])
 			c.trim = atoi(optarg);
 			break;
 		case 'T':
-			c.fixed_time = strtoul(optarg, NULL, 0);
+			c.fixed_time = strtoull(optarg, NULL, 0);
 			break;
 		case 'U':
 			c.vol_uuid = strdup(optarg);

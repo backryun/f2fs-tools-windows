@@ -3,6 +3,8 @@
  *
  * Jan Kara <jack@suse.cz> - sponsored by SuSE CR
  * Hyojun Kim <hyojun@google.com> - Ported to f2fs-tools
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 
 #include <sys/types.h>
@@ -451,7 +453,7 @@ void qtree_delete_dquot(struct dquot *dquot)
 }
 
 /* Find entry in block */
-static long find_block_dqentry(struct quota_handle *h,
+static off_t find_block_dqentry(struct quota_handle *h,
 				      struct dquot *dquot, unsigned int blk)
 {
 	struct qtree_mem_dqinfo *info = &h->qh_info.u.v2_mdqi.dqi_qtree;
@@ -477,12 +479,12 @@ static long find_block_dqentry(struct quota_handle *h,
 }
 
 /* Find entry for given id in the tree */
-static long find_tree_dqentry(struct quota_handle *h,
+static off_t find_tree_dqentry(struct quota_handle *h,
 				     struct dquot *dquot,
 				     unsigned int blk, int depth)
 {
 	dqbuf_t buf = getdqbuf();
-	long ret = 0;
+	off_t ret = 0;
 	__le32 *ref = (__le32 *) buf;
 
 	if (!buf)
@@ -503,7 +505,7 @@ out_buf:
 }
 
 /* Find entry for given id in the tree - wrapper function */
-static inline long find_dqentry(struct quota_handle *h,
+static inline off_t find_dqentry(struct quota_handle *h,
 				       struct dquot *dquot)
 {
 	return find_tree_dqentry(h, dquot, QT_TREEOFF, 0);
@@ -515,7 +517,7 @@ static inline long find_dqentry(struct quota_handle *h,
 struct dquot *qtree_read_dquot(struct quota_handle *h, qid_t id)
 {
 	struct qtree_mem_dqinfo *info = &h->qh_info.u.v2_mdqi.dqi_qtree;
-	long offset;
+	off_t offset;
 	unsigned int ret;
 	char *ddquot;
 	struct dquot *dquot = get_empty_dquot();

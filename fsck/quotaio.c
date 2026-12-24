@@ -4,6 +4,8 @@
  * Jan Kara <jack@suse.cz> - sponsored by SuSE CR
  * Aditya Kali <adityakali@google.com> - Ported to e2fsprogs
  * Hyojun Kim <hyojun@google.com> - Ported to f2fs-tools
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 
 #include <stdio.h>
@@ -81,7 +83,7 @@ void update_grace_times(struct dquot *q)
 
 /* Functions to read/write quota file. */
 static unsigned int quota_write_nomount(struct quota_file *qf,
-					long offset,
+					off_t offset,
 					void *buf, unsigned int size)
 {
 	unsigned int written;
@@ -94,7 +96,7 @@ static unsigned int quota_write_nomount(struct quota_file *qf,
 	return written;
 }
 
-static unsigned int quota_read_nomount(struct quota_file *qf, long offset,
+static unsigned int quota_read_nomount(struct quota_file *qf, off_t offset,
 		void *buf, unsigned int size)
 {
 	return f2fs_read(qf->sbi, qf->ino, buf, size, offset);

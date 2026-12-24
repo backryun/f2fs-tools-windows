@@ -1129,12 +1129,12 @@ check_next:
 		}
 		if (time_to_inject(FAULT_INODE) ||
 				(i_size > inline_size)) {
-			ASSERT_MSG("[0x%x] wrong inline size:%lu",
-					nid, (unsigned long)i_size);
+			ASSERT_MSG("[0x%x] wrong inline size:%"PRIu64,
+					nid, i_size);
 			if (c.fix_on) {
 				node_blk->i.i_size = cpu_to_le64(inline_size);
-				FIX_MSG("inline_data has wrong i_size %lu",
-							(unsigned long)i_size);
+				FIX_MSG("inline_data has wrong i_size %"PRIu64,
+							i_size);
 				need_fix = 1;
 			}
 		}
