@@ -157,6 +157,10 @@ try {
         (Get-Item "$work\good.img").LastWriteTimeUtc -eq $date)
 } finally {
     [Console]::OutputEncoding = $old
+    # .NET 10 (PowerShell 7.6) removes junctions in a folder, but reports an error.
+    foreach ($junction in "$work\out1\sub", "$work\loop\up") {
+        if (Test-Path $junction) { [IO.Directory]::Delete($junction) }
+    }
     [IO.Directory]::Delete("\\?\$work", $true)
 }
 if ($failed) { throw "$failed checks failed." }
