@@ -19,16 +19,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Build
+        id: build
         run: .\win32\build.ps1
+      # All tests run, even if one of them fails.
       - name: Test the options of the window
         run: cargo test --locked --manifest-path win32\gui\Cargo.toml
       - name: Use a temporary folder without a short name (RUNNER~1)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: '"TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV'
       - name: Test the refusal of devices
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\win32\tests\refuse-devices.ps1
       - name: Test hostile names and links
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\win32\tests\outside-files.ps1
       - name: Test the window
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .\win32\tests\gui.ps1
       - name: Collect the files
         id: collect
