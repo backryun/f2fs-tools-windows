@@ -1,5 +1,6 @@
-//! A window for mkfs.f2fs and fsck.f2fs. It only starts the two programs, which
-//! do all the work and refuse everything that is not an image file.
+//! A window for mkfs.f2fs, fsck.f2fs and the other tools. It only starts these
+//! programs, which do all the work and refuse everything that is not an image
+//! file.
 //
 // This program is free software; you can redistribute it and/or modify
 // it under the terms of the GNU General Public License version 2 as
@@ -12,6 +13,7 @@ mod options;
 mod process;
 #[cfg(test)]
 mod tests;
+mod tools;
 mod window;
 
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;

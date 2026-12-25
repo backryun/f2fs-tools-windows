@@ -1,10 +1,11 @@
-//! Every option of mkfs.f2fs and fsck.f2fs: how the window shows it, and what
-//! it adds to the command line. The tests compare this with the C sources.
+//! Every option of the tools: how the window shows it, and what it adds to the
+//! command line. The tests compare this with the C sources.
 //
 // This program is free software; you can redistribute it and/or modify
 // it under the terms of the GNU General Public License version 2 as
 // published by the Free Software Foundation.
 
+use crate::tools;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static KOREAN: AtomicBool = AtomicBool::new(false);
@@ -31,7 +32,25 @@ impl Text {
 pub enum Tool {
     Mkfs,
     Fsck,
+    Dump,
+    Resize,
+    Defrag,
+    Sload,
+    Label,
+    Inject,
 }
+
+/// In the order of the tabs
+pub const TOOLS: [Tool; 8] = [
+    Tool::Mkfs,
+    Tool::Fsck,
+    Tool::Dump,
+    Tool::Sload,
+    Tool::Resize,
+    Tool::Defrag,
+    Tool::Label,
+    Tool::Inject,
+];
 
 /// What a field takes. The tools read numbers with atoi(), which turns a typing
 /// mistake into another number without a word.
@@ -44,6 +63,12 @@ pub enum Rule {
     Decimal,
     Time,
     Owner,
+    /// Decimal, or hexadecimal with 0x
+    Hex,
+    /// The same, and it may be negative
+    Signed,
+    /// From one number to another, where -1 is the end
+    Range,
 }
 
 pub enum Kind {
@@ -54,8 +79,12 @@ pub enum Kind {
     /// Names that are joined with commas
     Features(&'static [&'static str]),
     Files,
-    /// Given after the image and not as an option
+    /// A field with a button to choose a folder
+    Folder,
+    // These are given after the image and not as options.
     Sectors,
+    Label,
+    ClearLabel,
 }
 
 pub struct Opt {
@@ -74,7 +103,7 @@ pub struct Section {
     pub options: &'static [Opt],
 }
 
-const fn opt(flags: &'static [&'static str], label: Text, kind: Kind, tip: Text) -> Opt {
+pub const fn opt(flags: &'static [&'static str], label: Text, kind: Kind, tip: Text) -> Opt {
     Opt {
         flags,
         label,
@@ -84,7 +113,7 @@ const fn opt(flags: &'static [&'static str], label: Text, kind: Kind, tip: Text)
     }
 }
 
-const fn missing(flags: &'static [&'static str], label: Text, kind: Kind, why: Text) -> Opt {
+pub const fn missing(flags: &'static [&'static str], label: Text, kind: Kind, why: Text) -> Opt {
     Opt {
         flags,
         label,
@@ -95,7 +124,7 @@ const fn missing(flags: &'static [&'static str], label: Text, kind: Kind, why: T
 }
 
 const DEFAULT: Text = Text("Default", "기본값");
-const NOT_ON_WINDOWS: Text = Text("not on Windows", "Windows 불가");
+pub const NOT_ON_WINDOWS: Text = Text("not on Windows", "Windows 불가");
 const ZONED_ONLY: Text = Text("zoned disks only", "존 방식 디스크 전용");
 
 const ENCODING: &[(&[&str], Text)] = &[
@@ -618,11 +647,14 @@ pub const FSCK: &[Section] = &[
                     "캐시 동작을 출력합니다. 캐시 항목 수를 정해야 합니다.",
                 ),
             ),
-            missing(
+            opt(
                 &["-H"],
                 Text("Write hints", "쓰기 힌트"),
                 Kind::Flag,
-                NOT_ON_WINDOWS,
+                Text(
+                    "Accepted, but has no effect on Windows.",
+                    "받아들이지만 Windows에서는 효과가 없습니다.",
+                ),
             ),
             missing(
                 &["-S"],
@@ -659,10 +691,45 @@ pub const FSCK: &[Section] = &[
 ];
 
 impl Tool {
+    /// The name of the program
     pub fn name(self) -> &'static str {
         match self {
             Tool::Mkfs => "mkfs.f2fs",
             Tool::Fsck => "fsck.f2fs",
+            Tool::Dump => "dump.f2fs",
+            Tool::Resize => "resize.f2fs",
+            Tool::Defrag => "defrag.f2fs",
+            Tool::Sload => "sload.f2fs",
+            Tool::Label => "f2fslabel",
+            Tool::Inject => "inject.f2fs",
+        }
+    }
+
+    /// What it does, on its tab
+    pub fn title(self) -> Text {
+        match self {
+            Tool::Mkfs => Text("Format (mkfs)", "포맷 (mkfs)"),
+            Tool::Fsck => Text("Check (fsck)", "검사 (fsck)"),
+            Tool::Dump => Text("Extract (dump)", "꺼내기 (dump)"),
+            Tool::Resize => Text("Resize (resize)", "크기 (resize)"),
+            Tool::Defrag => Text("Move blocks (defrag)", "블록 이동 (defrag)"),
+            Tool::Sload => Text("Load (sload)", "넣기 (sload)"),
+            Tool::Label => Text("Label (f2fslabel)", "이름 (f2fslabel)"),
+            Tool::Inject => Text("Break (inject)", "고장 내기 (inject)"),
+        }
+    }
+
+    /// The button that starts it
+    pub fn action(self) -> Text {
+        match self {
+            Tool::Mkfs => Text("Format", "포맷"),
+            Tool::Fsck => Text("Run check", "검사 실행"),
+            Tool::Dump => Text("Extract", "꺼내기"),
+            Tool::Resize => Text("Resize", "크기 바꾸기"),
+            Tool::Defrag => Text("Move blocks", "블록 옮기기"),
+            Tool::Sload => Text("Load files", "파일 넣기"),
+            Tool::Label => Text("Show or change", "보기 또는 바꾸기"),
+            Tool::Inject => Text("Break it", "고장 내기"),
         }
     }
 
@@ -670,6 +737,12 @@ impl Tool {
         match self {
             Tool::Mkfs => MKFS,
             Tool::Fsck => FSCK,
+            Tool::Dump => tools::DUMP,
+            Tool::Resize => tools::RESIZE,
+            Tool::Defrag => tools::DEFRAG,
+            Tool::Sload => tools::SLOAD,
+            Tool::Label => tools::LABEL,
+            Tool::Inject => tools::INJECT,
         }
     }
 

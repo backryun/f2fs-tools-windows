@@ -4,7 +4,7 @@
 // it under the terms of the GNU General Public License version 2 as
 // published by the Free Software Foundation.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
@@ -16,6 +16,27 @@ use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
 /// where the filesystem has sparse files.
 pub fn create(path: &Path, size: u64) -> io::Result<()> {
     let file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    set_sparse(&file);
+    let result = file.set_len(size);
+    drop(file);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
+/// Makes an image file larger, and never smaller. The new part takes no space
+/// where the filesystem has sparse files.
+pub fn enlarge(path: &Path, size: u64) -> io::Result<()> {
+    let file = OpenOptions::new().write(true).open(path)?;
+    if !file.metadata()?.is_file() || file.metadata()?.len() >= size {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    set_sparse(&file);
+    file.set_len(size)
+}
+
+fn set_sparse(file: &File) {
     let mut returned = 0;
     unsafe {
         DeviceIoControl(
@@ -29,12 +50,6 @@ pub fn create(path: &Path, size: u64) -> io::Result<()> {
             ptr::null_mut(),
         );
     }
-    let result = file.set_len(size);
-    drop(file);
-    if result.is_err() {
-        let _ = fs::remove_file(path);
-    }
-    result
 }
 
 /// Bytes of a size such as "1.5" in the given unit

@@ -35,10 +35,16 @@ pub fn words(option: &Opt, value: &Value) -> Result<(Vec<String>, Option<String>
                 before.extend([flag(), text.clone()]);
             }
         }
+        (Kind::Folder, Value::Text(text)) if !text.trim().is_empty() => {
+            // Explorer copies paths with quotation marks.
+            before.extend([flag(), text.trim().trim_matches('"').to_string()]);
+        }
         (Kind::Sectors, Value::Text(text)) if !text.is_empty() => {
             check(option, Rule::Large, text)?;
             after = Some(text.clone());
         }
+        (Kind::Label, Value::Text(text)) if !text.is_empty() => after = Some(text.clone()),
+        (Kind::ClearLabel, Value::Flag(true)) => after = Some(String::new()),
         (Kind::Choice(entries), Value::Choice(index)) => {
             before.extend(entries[*index].0.iter().map(|word| word.to_string()));
         }
@@ -64,6 +70,13 @@ fn check(option: &Opt, rule: Rule, text: &str) -> Result<(), String> {
         text.bytes().all(|byte| byte.is_ascii_digit())
             && text.parse().is_ok_and(|number: u64| number <= most)
     };
+    let hex = |text: &str| match text.strip_prefix("0x") {
+        Some(hex) => {
+            hex.bytes().all(|byte| byte.is_ascii_hexdigit()) && u64::from_str_radix(hex, 16).is_ok()
+        }
+        // strtoull() would read a number with a leading zero as octal.
+        None => number(text, u64::MAX) && (text == "0" || !text.starts_with('0')),
+    };
     let (good, wanted) = match rule {
         Rule::Any => (true, Text("", "")),
         Rule::Number => (
@@ -80,23 +93,34 @@ fn check(option: &Opt, rule: Rule, text: &str) -> Result<(), String> {
                 && text.parse::<f64>().is_ok(),
             Text("a number such as 7.5", "7.5 같은 숫자"),
         ),
-        Rule::Time => {
-            // strtoull() would read a number with a leading zero as octal.
-            let good = match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-                Some(hex) => {
-                    hex.bytes().all(|byte| byte.is_ascii_hexdigit())
-                        && u64::from_str_radix(hex, 16).is_ok()
-                }
-                None => number(text, u64::MAX) && (text == "0" || !text.starts_with('0')),
-            };
-            (
-                good,
-                Text(
-                    "seconds, decimal or with 0x",
-                    "초 단위 숫자(10진수 또는 0x)",
-                ),
-            )
-        }
+        Rule::Time => (
+            hex(text),
+            Text(
+                "seconds, decimal or with 0x",
+                "초 단위 숫자(10진수 또는 0x)",
+            ),
+        ),
+        Rule::Hex => (
+            hex(text),
+            Text(
+                "a number, decimal or with 0x",
+                "10진수 또는 0x로 시작하는 숫자",
+            ),
+        ),
+        Rule::Signed => (
+            hex(text.strip_prefix('-').unwrap_or(text)),
+            Text(
+                "a number, decimal or with 0x",
+                "10진수 또는 0x로 시작하는 숫자",
+            ),
+        ),
+        Rule::Range => (
+            text.split_once('~').is_some_and(|(first, last)| {
+                let number = |text: &str| !text.is_empty() && number(text, i32::MAX as u64);
+                number(first) && (last == "-1" || number(last))
+            }),
+            Text("a range such as 3~20 or 0~-1", "3~20이나 0~-1 같은 범위"),
+        ),
         Rule::Owner => (
             text.split_once(':').is_some_and(|(user, group)| {
                 !user.is_empty()

@@ -6,7 +6,7 @@
 
 use crate::command::{self, Value};
 use crate::image;
-use crate::options::{Kind, Opt, Text, Tool};
+use crate::options::{Kind, Opt, TOOLS, Text, Tool};
 use crate::process::{self, Running, wide};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
@@ -17,12 +17,14 @@ use std::ptr::{null, null_mut};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemServices::*;
 use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
@@ -40,22 +42,26 @@ const LOG: i32 = 110;
 const NEW_SIZE: i32 = 120;
 const NEW_UNIT: i32 = 121;
 const NEW_CREATE: i32 = 122;
+const MORE_SIZE: i32 = 125;
+const MORE_UNIT: i32 = 126;
+const MORE_ENLARGE: i32 = 127;
 const MENU_OPEN: i32 = 201;
 const MENU_SAVE: i32 = 202;
 const MENU_EXIT: i32 = 203;
-const MENU_MKFS_OPTIONS: i32 = 211;
-const MENU_MKFS_VERSION: i32 = 212;
-const MENU_FSCK_OPTIONS: i32 = 213;
-const MENU_FSCK_VERSION: i32 = 214;
-const MENU_ABOUT: i32 = 215;
+const MENU_ABOUT: i32 = 204;
+/// One for each tool, in the order of the tabs
+const MENU_OPTIONS: i32 = 211;
+const MENU_OPTIONS_END: i32 = MENU_OPTIONS + TOOLS.len() as i32 - 1;
+const MENU_VERSION: i32 = 231;
+const MENU_VERSION_END: i32 = MENU_VERSION + TOOLS.len() as i32 - 1;
 /// Fields of the pages, one block of numbers for each page
 const FIELDS: i32 = 1000;
 
 const POLL_TIMER: usize = 1;
 const PREVIEW_TIMER: usize = 2;
 
-/// The question of fsck.f2fs ends with this.
-const QUESTION: &[u8] = b"[Y/N] ";
+/// The questions of the tools end with one of these.
+const QUESTIONS: [&[u8]; 2] = [b"[Y/N] ", b"[y/n]"];
 /// Characters that stay in the output field. Saving always gives all of it.
 const LOG_LIMIT: i32 = 2_000_000;
 
@@ -73,19 +79,19 @@ struct Section {
     rows: Vec<Row>,
 }
 
-/// Fields for an image file that does not exist yet
-struct NewImage {
+/// Fields that make an image file, or make it larger, which the tools do not do
+struct FileSize {
     frame: HWND,
     label: HWND,
     size: HWND,
     unit: HWND,
-    create: HWND,
+    button: HWND,
 }
 
 struct Page {
     tool: Tool,
     window: HWND,
-    new_image: Option<NewImage>,
+    file_size: Option<FileSize>,
     sections: Vec<Section>,
     extra_label: HWND,
     extra: HWND,
@@ -113,7 +119,7 @@ struct App {
     image: HWND,
     browse: HWND,
     tabs: HWND,
-    pages: [Page; 2],
+    pages: Vec<Page>,
     command_label: HWND,
     command: HWND,
     run: HWND,
@@ -286,10 +292,17 @@ impl Maker {
         let title = option.title();
         let mut label = null_mut();
         let fields = match &option.kind {
-            Kind::Flag => vec![self.check(parent, &title)],
-            Kind::Field(_) | Kind::Sectors => {
+            Kind::Flag | Kind::ClearLabel => vec![self.check(parent, &title)],
+            Kind::Field(_) | Kind::Sectors | Kind::Label => {
                 label = self.label(parent, &title);
                 vec![self.edit(parent)]
+            }
+            Kind::Folder => {
+                label = self.label(parent, &title);
+                vec![
+                    self.edit(parent),
+                    self.button(parent, Text("Browse…", "찾아보기…").get()),
+                ]
             }
             Kind::Choice(entries) => {
                 label = self.label(parent, &title);
@@ -327,20 +340,37 @@ impl Maker {
         // Without WS_CLIPCHILDREN, as group boxes do not paint what is inside.
         let window = self.control(main, w!("F2fsPage"), "", WS_VSCROLL, 0);
         unsafe { SetWindowLongPtrW(window, GWL_EXSTYLE, WS_EX_CONTROLPARENT as isize) };
-        self.id = NEW_SIZE - 1;
-        let new_image = (tool == Tool::Mkfs).then(|| {
-            let new_image = NewImage {
-                frame: self.frame(window, Text("New image file", "새 이미지 파일").get()),
+        let file_size = match tool {
+            Tool::Mkfs => Some((
+                NEW_SIZE,
+                Text("New image file", "새 이미지 파일"),
+                Text("Create…", "만들기…"),
+                Text("mkfs.f2fs formats an existing file. This makes one that takes no space until it is used.",
+                    "mkfs.f2fs는 이미 있는 파일을 포맷합니다. 실제로 쓰기 전에는 공간을 차지하지 않는 파일을 만듭니다."),
+                "1024",
+            )),
+            Tool::Resize => Some((
+                MORE_SIZE,
+                Text("Size of the image file", "이미지 파일 크기"),
+                Text("Enlarge", "늘리기"),
+                Text("A volume can only grow as far as its file. This makes the file larger, before the volume is resized.",
+                    "볼륨은 파일 크기까지만 커질 수 있습니다. 볼륨 크기를 바꾸기 전에 파일부터 늘립니다."),
+                "",
+            )),
+            _ => None,
+        }
+        .map(|(id, title, button, tip, size)| {
+            self.id = id - 1;
+            let file_size = FileSize {
+                frame: self.frame(window, title.get()),
                 label: self.label(window, Text("Size", "크기").get()),
                 size: self.edit(window),
                 unit: self.combo(window, UNITS.iter().map(|unit| unit.0)),
-                create: self.button(window, Text("Create…", "만들기…").get()),
+                button: self.button(window, button.get()),
             };
-            let tip = Text("mkfs.f2fs formats an existing file. This makes one that takes no space until it is used.",
-                "mkfs.f2fs는 이미 있는 파일을 포맷합니다. 실제로 쓰기 전에는 공간을 차지하지 않는 파일을 만듭니다.");
-            self.tip(new_image.create, tip.get());
-            set_text(new_image.size, "1024");
-            new_image
+            self.tip(file_size.button, tip.get());
+            set_text(file_size.size, size);
+            file_size
         });
         self.id = FIELDS * (tool as i32 + 1);
         let sections = tool
@@ -367,7 +397,7 @@ impl Maker {
         Page {
             tool,
             window,
-            new_image,
+            file_size,
             sections,
             extra_label,
             extra,
@@ -381,8 +411,10 @@ impl Row {
     fn value(&self) -> Value {
         let on = |field: &HWND| send(*field, BM_GETCHECK, 0, 0) == BST_CHECKED as isize;
         match self.option.kind {
-            Kind::Flag => Value::Flag(on(&self.fields[0])),
-            Kind::Field(_) | Kind::Sectors => Value::Text(text_of(self.fields[0])),
+            Kind::Flag | Kind::ClearLabel => Value::Flag(on(&self.fields[0])),
+            Kind::Field(_) | Kind::Sectors | Kind::Label | Kind::Folder => {
+                Value::Text(text_of(self.fields[0]))
+            }
             Kind::Choice(_) => {
                 Value::Choice(send(self.fields[0], CB_GETCURSEL, 0, 0).max(0) as usize)
             }
@@ -405,13 +437,14 @@ impl Row {
     fn clear(&self) {
         for &field in &self.fields {
             match self.option.kind {
-                Kind::Flag | Kind::Features(_) => {
+                Kind::Flag | Kind::ClearLabel | Kind::Features(_) => {
                     send(field, BM_SETCHECK, BST_UNCHECKED as usize, 0)
                 }
-                Kind::Field(_) | Kind::Sectors => send_text(field, WM_SETTEXT, 0, ""),
                 Kind::Choice(_) => send(field, CB_SETCURSEL, 0, 0),
-                Kind::Files if field == self.fields[0] => send(field, LB_RESETCONTENT, 0, 0),
-                Kind::Files => 0,
+                // Buttons follow the first field of these.
+                _ if field != self.fields[0] => 0,
+                Kind::Files => send(field, LB_RESETCONTENT, 0, 0),
+                _ => send_text(field, WM_SETTEXT, 0, ""),
             };
         }
     }
@@ -482,7 +515,7 @@ impl Page {
             );
         };
 
-        if let Some(new) = &self.new_image {
+        if let Some(new) = &self.file_size {
             let (x, y) = (gap, bottom[0]);
             let inner = y + s(20);
             let label_width = (column_width - s(20)) * 48 / 100;
@@ -499,7 +532,7 @@ impl Page {
                 s(200),
             );
             place(
-                new.create,
+                new.button,
                 left + rest * 63 / 100,
                 inner - s(1),
                 rest - rest * 63 / 100,
@@ -518,13 +551,13 @@ impl Page {
             let mut y = start + s(20);
             let mut flags = 0;
             for row in &section.rows {
-                if !matches!(row.option.kind, Kind::Flag) && flags % 2 == 1 {
+                if !matches!(row.option.kind, Kind::Flag | Kind::ClearLabel) && flags % 2 == 1 {
                     flags = 0;
                     y += line - s(3);
                 }
                 match row.option.kind {
                     // Two next to each other
-                    Kind::Flag => {
+                    Kind::Flag | Kind::ClearLabel => {
                         place(
                             row.fields[0],
                             left + flags % 2 * (inner_width / 2),
@@ -537,7 +570,27 @@ impl Page {
                             y += line - s(3);
                         }
                     }
-                    Kind::Field(_) | Kind::Choice(_) | Kind::Sectors => {
+                    Kind::Folder => {
+                        let label_width = inner_width * 34 / 100;
+                        let button_width = s(86);
+                        place(row.label, left, y, label_width - s(6), field_height);
+                        place(
+                            row.fields[0],
+                            left + label_width,
+                            y,
+                            inner_width - label_width - button_width - s(6),
+                            field_height,
+                        );
+                        place(
+                            row.fields[1],
+                            left + inner_width - button_width,
+                            y - s(1),
+                            button_width,
+                            field_height + s(2),
+                        );
+                        y += line;
+                    }
+                    Kind::Field(_) | Kind::Choice(_) | Kind::Sectors | Kind::Label => {
                         let label_width = inner_width * 48 / 100;
                         let height = if matches!(row.option.kind, Kind::Choice(_)) {
                             s(300)
@@ -689,14 +742,8 @@ impl App {
             BROWSE,
         );
         let tabs = make.control(main, WC_TABCONTROLW, "", WS_TABSTOP | WS_CLIPSIBLINGS, TABS);
-        for (index, name) in [
-            Text("Format (mkfs.f2fs)", "포맷 (mkfs.f2fs)"),
-            Text("Check and repair (fsck.f2fs)", "검사 및 복구 (fsck.f2fs)"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let mut name = wide(name.get());
+        for (index, tool) in TOOLS.iter().enumerate() {
+            let mut name = wide(tool.title().get());
             let item = TCITEMW {
                 mask: TCIF_TEXT,
                 pszText: name.as_mut_ptr(),
@@ -704,7 +751,7 @@ impl App {
             };
             send(tabs, TCM_INSERTITEMW, index, &raw const item as isize);
         }
-        let pages = [make.page(main, Tool::Mkfs), make.page(main, Tool::Fsck)];
+        let pages: Vec<_> = TOOLS.iter().map(|tool| make.page(main, *tool)).collect();
         for page in &pages {
             // Above the tab control, which would paint over it, and before it
             // for the Tab key
@@ -945,11 +992,7 @@ impl App {
         for other in &self.pages {
             show(other.window, other.window == page.window);
         }
-        let run = match page.tool {
-            Tool::Mkfs => Text("Format", "포맷"),
-            Tool::Fsck => Text("Run check", "검사 실행"),
-        };
-        set_text(self.run, run.get());
+        set_text(self.run, page.tool.action().get());
         self.arrange();
         self.preview();
     }
@@ -987,7 +1030,7 @@ impl App {
         }
         words.extend(command::split(&text_of(page.extra)));
         let (folder, mut name) = command::place(&image);
-        if let (Tool::Fsck, Some(folder)) = (page.tool, &folder) {
+        if let (true, Some(folder)) = (page.tool != Tool::Mkfs, &folder) {
             name = command::stored_name(folder, &name).unwrap_or(name);
         }
         words.push(name);
@@ -1073,19 +1116,30 @@ impl App {
             let question = Text(
                 "Everything in this will be lost:\n\n{}\n\nFormat it?",
                 "다음 내용이 모두 지워집니다.\n\n{}\n\n포맷할까요?",
-            )
-            .get()
-            .replace("{}", &files.join("\n"));
-            if message(
-                self.main,
-                &question,
-                MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2,
-            ) != IDYES
-            {
+            );
+            if !self.confirm(question, &files.join("\n")) {
+                return;
+            }
+        }
+        if tool == Tool::Inject {
+            let question = Text(
+                "This damages the volume on purpose, to test fsck.f2fs:\n\n{}\n\nGo on?",
+                "fsck.f2fs를 시험하려고 이 볼륨을 일부러 손상시킵니다.\n\n{}\n\n계속할까요?",
+            );
+            if !self.confirm(question, &self.image_path()) {
                 return;
             }
         }
         self.start(tool, &prepared.words, prepared.folder.as_deref(), true);
+    }
+
+    fn confirm(&self, question: Text, about: &str) -> bool {
+        let question = question.get().replace("{}", about);
+        message(
+            self.main,
+            &question,
+            MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2,
+        ) == IDYES
     }
 
     /// Shows what belongs to a running job.
@@ -1109,7 +1163,7 @@ impl App {
         let (new, exit_code) = job.running.take();
         let mut output = self.output.borrow_mut();
         output.extend(&new);
-        let asks = exit_code.is_none() && output.ends_with(QUESTION);
+        let asks = exit_code.is_none() && QUESTIONS.iter().any(|text| output.ends_with(text));
         drop(output);
         let began_asking = asks && !job.asking;
         job.asking = asks;
@@ -1123,12 +1177,15 @@ impl App {
         self.show_output(exit_code.is_some() || asks);
         if let Some(code) = exit_code {
             unsafe { KillTimer(self.main, POLL_TIMER) };
-            let usage = self
-                .output
-                .borrow()
-                .windows(7)
-                .any(|text| text == b"\nUsage:");
-            set_text(self.status, &result(tool, code, stopped, usage));
+            let output = self.output.borrow();
+            let has = |text: &[u8]| output.windows(text.len()).any(|part| part == text);
+            let result = match (tool, code) {
+                _ if stopped => Text("Stopped", "중지함").get().into(),
+                (None, _) => String::new(),
+                (Some(tool), _) => result(tool, code, has),
+            };
+            drop(output);
+            set_text(self.status, &result);
             self.show_job();
         } else if began_asking {
             let output = self.output.borrow();
@@ -1213,9 +1270,13 @@ impl App {
                 "An image that is only partly formatted cannot be used. Stop?",
                 "포맷이 끝나지 않은 이미지는 쓸 수 없습니다. 중지할까요?",
             ),
+            Some(Tool::Dump) => Text(
+                "The files are only complete at the end. Stop?",
+                "끝나야 파일이 모두 완성됩니다. 중지할까요?",
+            ),
             _ => Text(
-                "Stopping in the middle of a repair can damage the volume further. Stop?",
-                "복구하는 도중에 멈추면 볼륨이 더 손상될 수 있습니다. 중지할까요?",
+                "Stopping in the middle of a change can damage the volume. Stop?",
+                "바꾸는 도중에 멈추면 볼륨이 손상될 수 있습니다. 중지할까요?",
             ),
         };
         if message(
@@ -1267,6 +1328,30 @@ impl App {
         (chosen != 0).then(|| PathBuf::from(String::from_utf16_lossy(&buffer[..length])))
     }
 
+    fn choose_folder(&self) -> Option<PathBuf> {
+        let title = wide(Text("Choose a folder.", "폴더를 고르세요.").get());
+        let dialog = BROWSEINFOW {
+            hwndOwner: self.main,
+            lpszTitle: title.as_ptr(),
+            ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+            ..Default::default()
+        };
+        let mut buffer = vec![0u16; 32768];
+        unsafe {
+            let chosen = SHBrowseForFolderW(&dialog);
+            if chosen.is_null() {
+                return None;
+            }
+            let found = SHGetPathFromIDListEx(chosen, buffer.as_mut_ptr(), buffer.len() as u32, 0);
+            CoTaskMemFree(chosen as *const c_void);
+            if found == 0 {
+                return None;
+            }
+        }
+        let length = buffer.iter().position(|c| *c == 0)?;
+        Some(PathBuf::from(String::from_utf16_lossy(&buffer[..length])))
+    }
+
     fn choose_image(&self) -> Option<PathBuf> {
         let filter = Text(
             "All files|*.*|Images (*.img, *.bin, *.raw)|*.img;*.bin;*.raw",
@@ -1281,23 +1366,60 @@ impl App {
         }
     }
 
-    fn create_image(&self) {
-        let Some(new) = &self.pages[0].new_image else {
-            return;
-        };
-        let unit = UNITS[send(new.unit, CB_GETCURSEL, 0, 0).max(0) as usize].1;
-        let Some(size) = image::bytes(&text_of(new.size), unit) else {
-            message(
-                self.main,
-                Text(
-                    "Enter a size such as 1024 or 1.5.",
-                    "1024나 1.5 같은 크기를 입력하세요.",
-                )
-                .get(),
-                MB_ICONERROR,
+    /// The size in the fields for it, in bytes
+    fn file_size(&self) -> Option<u64> {
+        let fields = self.page().file_size.as_ref()?;
+        let unit = UNITS[send(fields.unit, CB_GETCURSEL, 0, 0).max(0) as usize].1;
+        let size = image::bytes(&text_of(fields.size), unit);
+        if size.is_none() {
+            let problem = Text(
+                "Enter a size such as 1024 or 1.5.",
+                "1024나 1.5 같은 크기를 입력하세요.",
             );
+            message(self.main, problem.get(), MB_ICONERROR);
+        }
+        size
+    }
+
+    fn enlarge_image(&self) {
+        let Some(size) = self.file_size() else { return };
+        // Only a path that cannot be a device has a folder here.
+        let (Some(folder), name) = command::place(&self.image_path()) else {
+            let problem = Text(
+                "Choose an image file first.",
+                "먼저 이미지 파일을 고르세요.",
+            );
+            message(self.main, problem.get(), MB_ICONERROR);
             return;
         };
+        let path = folder.join(name);
+        let old = fs::metadata(&path).map_or(0, |file| file.len());
+        if old >= size {
+            let problem = Text(
+                "The file already has {} MiB. Enter more than that.",
+                "파일이 이미 {} MiB입니다. 더 큰 값을 입력하세요.",
+            );
+            let problem = problem.get().replace("{}", &(old >> 20).to_string());
+            message(self.main, &problem, MB_ICONERROR);
+            return;
+        }
+        match image::enlarge(&path, size) {
+            Ok(()) => set_text(
+                self.status,
+                Text("Image file enlarged", "이미지 파일을 늘렸습니다").get(),
+            ),
+            Err(error) => {
+                message(
+                    self.main,
+                    &format!("{}\n\n{error}", path.display()),
+                    MB_ICONERROR,
+                );
+            }
+        }
+    }
+
+    fn create_image(&self) {
+        let Some(size) = self.file_size() else { return };
         let filter = Text(
             "Images (*.img)|*.img|All files|*.*",
             "이미지 (*.img)|*.img|모든 파일|*.*",
@@ -1356,6 +1478,19 @@ impl App {
         }
     }
 
+    /// The button next to a folder
+    fn change_folder(&self, button: HWND) {
+        let row = self
+            .page()
+            .rows()
+            .find(|row| matches!(row.option.kind, Kind::Folder) && row.fields[1] == button);
+        if let Some(row) = row
+            && let Some(folder) = self.choose_folder()
+        {
+            set_text(row.fields[0], &folder.to_string_lossy());
+        }
+    }
+
     /// The buttons next to the list of additional files
     fn change_files(&self, button: HWND) {
         let Some((row, index)) = self.page().rows().find_map(|row| match row.option.kind {
@@ -1389,7 +1524,8 @@ impl App {
         match id {
             BROWSE | MENU_OPEN => self.browse(),
             NEW_CREATE => self.create_image(),
-            NEW_SIZE | NEW_UNIT => {}
+            MORE_ENLARGE => self.enlarge_image(),
+            NEW_SIZE | NEW_UNIT | MORE_SIZE | MORE_UNIT => {}
             RUN => self.run(),
             STOP => {
                 self.stop();
@@ -1405,15 +1541,18 @@ impl App {
             MENU_EXIT => unsafe {
                 PostMessageW(self.main, WM_CLOSE, 0, 0);
             },
-            MENU_MKFS_OPTIONS => self.start(Tool::Mkfs, &["-h".into()], None, false),
-            MENU_MKFS_VERSION => self.start(Tool::Mkfs, &["-V".into()], None, false),
-            // It has no option for this, but shows them when it misses the image.
-            MENU_FSCK_OPTIONS => self.start(Tool::Fsck, &[], None, false),
-            MENU_FSCK_VERSION => self.start(Tool::Fsck, &["-V".into()], None, false),
+            MENU_OPTIONS..=MENU_OPTIONS_END => {
+                let tool = TOOLS[(id - MENU_OPTIONS) as usize];
+                self.start(tool, &self.help(tool), None, false);
+            }
+            MENU_VERSION..=MENU_VERSION_END => {
+                let tool = TOOLS[(id - MENU_VERSION) as usize];
+                self.start(tool, &["-V".into()], None, false);
+            }
             MENU_ABOUT => {
                 let about = Text(
-                    "A window for mkfs.f2fs and fsck.f2fs of f2fs-tools-windows.\nOnly image files are supported.\n\nGPL-2.0, without any warranty. See the file COPYING.",
-                    "f2fs-tools-windows의 mkfs.f2fs와 fsck.f2fs를 쓰는 창입니다.\n이미지 파일만 지원합니다.\n\nGPL-2.0이며 어떤 보증도 없습니다. COPYING 파일을 보세요.",
+                    "A window for the tools of f2fs-tools-windows.\nOnly image files are supported.\n\nGPL-2.0, without any warranty. See the file COPYING.",
+                    "f2fs-tools-windows의 도구를 쓰는 창입니다.\n이미지 파일만 지원합니다.\n\nGPL-2.0이며 어떤 보증도 없습니다. COPYING 파일을 보세요.",
                 );
                 message(
                     self.main,
@@ -1426,12 +1565,37 @@ impl App {
                 BN_CLICKED => {
                     self.page().complete_features(control);
                     self.change_files(control);
+                    self.change_folder(control);
                     self.preview_soon();
                 }
                 EN_CHANGE | CBN_SELCHANGE => self.preview_soon(),
                 _ => {}
             },
             _ => {}
+        }
+    }
+
+    /// What makes a tool show its options
+    fn help(&self, tool: Tool) -> Vec<String> {
+        match tool {
+            Tool::Mkfs => vec!["-h".into()],
+            // This one shows the members of the place that is chosen.
+            Tool::Inject => {
+                const PLACES: [&str; 7] = [
+                    "--sb", "--cp", "--nat", "--sit", "--ssa", "--node", "--dent",
+                ];
+                let page = self.pages.iter().find(|page| page.tool == tool).unwrap();
+                let place = page
+                    .rows()
+                    .filter(|row| PLACES.contains(row.option.flags.first().unwrap_or(&"")))
+                    .find_map(|row| {
+                        let (words, _) = command::words(row.option, &row.value()).ok()?;
+                        (!words.is_empty()).then_some(words)
+                    });
+                place.map_or(Vec::new(), |words| [words, vec!["-h".into()]].concat())
+            }
+            // The others do it when they miss the image.
+            _ => Vec::new(),
         }
     }
 
@@ -1487,39 +1651,43 @@ fn line(tool: Tool, words: &[String]) -> String {
 
 /// The output as it looks in a console
 pub fn readable(output: &[u8]) -> String {
-    // Erases the line so far. fsck.f2fs -M takes back files without a map.
-    const ERASE: &str = "\x1b[2K\r";
     let text = String::from_utf8_lossy(output);
     let lines: Vec<_> = text
         .split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .map(|line| {
-            line.rsplit(ERASE)
-                .next()
-                .unwrap_or_default()
-                .replace('\0', " ")
-        })
+        // A tool goes back to the start of a line to show its progress, and
+        // fsck.f2fs -M to take back files without a map.
+        .map(|line| line.rsplit('\r').next().unwrap_or_default())
+        .map(|line| line.replace('\0', " "))
         .collect();
     lines.join("\r\n")
 }
 
-/// What an exit code means
-fn result(tool: Option<Tool>, code: u32, stopped: bool, usage: bool) -> String {
+/// What an exit code means. Some of it is only in the output, which `has` looks
+/// through.
+fn result(tool: Tool, code: u32, has: impl Fn(&[u8]) -> bool) -> String {
     let meaning = match (tool, code) {
-        _ if stopped => return Text("Stopped", "중지함").get().into(),
-        (None, _) => return String::new(),
         (_, 0xc000_0000..) => {
             return Text("The program crashed ({})", "프로그램이 비정상 종료됨 ({})")
                 .get()
                 .replace("{}", &format!("{code:#x}"));
         }
         // fsck.f2fs has the same exit code for a wrong option and a repair.
-        (_, 1) if usage => Text("An option is wrong", "옵션이 잘못됨"),
-        (Some(Tool::Mkfs), 0) => Text("Formatted", "포맷 완료"),
-        (Some(Tool::Fsck), 0) => Text("No errors reported", "보고된 오류 없음"),
-        (Some(Tool::Fsck), 1) => Text("Errors were corrected", "오류를 고침"),
-        (Some(Tool::Fsck), 4) => Text("Errors were left uncorrected", "고치지 않은 오류가 있음"),
-        (Some(Tool::Fsck), 8) => Text("The check could not be done", "검사하지 못함"),
+        (_, 1) if has(b"\nUsage:") => Text("An option is wrong", "옵션이 잘못됨"),
+        (Tool::Mkfs, 0) => Text("Formatted", "포맷 완료"),
+        (Tool::Fsck, 0) => Text("No errors reported", "보고된 오류 없음"),
+        (Tool::Fsck, 1) => Text("Errors were corrected", "오류를 고침"),
+        (Tool::Fsck, 4) => Text("Errors were left uncorrected", "고치지 않은 오류가 있음"),
+        (Tool::Fsck, 8) => Text("The check could not be done", "검사하지 못함"),
+        (Tool::Dump, 255) if has(b"\tError: Cannot dump ") => {
+            Text("Some files are missing", "꺼내지 못한 파일이 있음")
+        }
+        // It checks the volume at the end, which can add something.
+        (Tool::Sload, 0 | 1) if has(b"Skip: Fail to open") => {
+            Text("Some files were left out", "넣지 못한 파일이 있음")
+        }
+        (Tool::Sload, 0 | 1) => Text("Loaded", "넣기 완료"),
+        (_, 0) => Text("Done", "완료"),
         _ => Text("Failed", "실패"),
     };
     format!(
@@ -1652,25 +1820,7 @@ fn menu() -> HMENU {
         ),
         (
             Text("&Help", "도움말(&H)"),
-            &[
-                (
-                    MENU_MKFS_OPTIONS,
-                    Text("Options of mkfs.f2fs (-h)", "mkfs.f2fs 옵션 (-h)"),
-                ),
-                (
-                    MENU_MKFS_VERSION,
-                    Text("Version of mkfs.f2fs (-V)", "mkfs.f2fs 버전 (-V)"),
-                ),
-                (
-                    MENU_FSCK_OPTIONS,
-                    Text("Options of fsck.f2fs", "fsck.f2fs 옵션"),
-                ),
-                (
-                    MENU_FSCK_VERSION,
-                    Text("Version of fsck.f2fs (-V)", "fsck.f2fs 버전 (-V)"),
-                ),
-                (MENU_ABOUT, Text("&About", "정보(&A)")),
-            ][..],
+            &[(MENU_ABOUT, Text("&About", "정보(&A)"))][..],
         ),
     ];
     unsafe {
@@ -1679,6 +1829,24 @@ fn menu() -> HMENU {
             let popup = CreatePopupMenu();
             for (id, text) in items {
                 AppendMenuW(popup, MF_STRING, *id as usize, wide(text.get()).as_ptr());
+            }
+            if items[0].0 == MENU_ABOUT {
+                for (first, title) in [
+                    (MENU_VERSION, Text("&Version", "버전(&V)")),
+                    (MENU_OPTIONS, Text("&Options", "옵션(&O)")),
+                ] {
+                    let tools = CreatePopupMenu();
+                    for (id, tool) in (first..).zip(TOOLS) {
+                        AppendMenuW(tools, MF_STRING, id as usize, wide(tool.name()).as_ptr());
+                    }
+                    InsertMenuW(
+                        popup,
+                        0,
+                        MF_BYPOSITION | MF_POPUP,
+                        tools as usize,
+                        wide(title.get()).as_ptr(),
+                    );
+                }
             }
             AppendMenuW(bar, MF_POPUP, popup as usize, wide(title.get()).as_ptr());
         }
@@ -1694,6 +1862,8 @@ pub fn run() {
             dwICC: ICC_STANDARD_CLASSES | ICC_TAB_CLASSES | ICC_PROGRESS_CLASS | ICC_BAR_CLASSES,
         };
         InitCommonControlsEx(&classes);
+        // For the dialog that chooses a folder
+        CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         let class = |name, procedure, background: SYS_COLOR_INDEX| WNDCLASSW {
             lpfnWndProc: procedure,
             hInstance: instance,

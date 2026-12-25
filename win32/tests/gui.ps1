@@ -8,8 +8,8 @@
 [CmdletBinding()]
 param(
     [string]$Tools = (Join-Path $PSScriptRoot '..\build'),
-    [ValidateSet('mkfs', 'fsck', 'images', 'files')]
-    [string[]]$Part = ('mkfs', 'fsck', 'images', 'files')
+    [ValidateSet('mkfs', 'fsck', 'others', 'images', 'files', 'tools')]
+    [string[]]$Part = ('mkfs', 'fsck', 'others', 'images', 'files', 'tools')
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
 if (!('F2fsWindow' -as [type])) {
@@ -102,7 +102,7 @@ $Tools = (Resolve-Path -LiteralPath $Tools).ProviderPath
 
 if ($Part.Count -gt 1) {
     $script = $PSCommandPath
-    $results = $Part | ForEach-Object -ThrottleLimit 4 -Parallel {
+    $results = $Part | ForEach-Object -ThrottleLimit 6 -Parallel {
         try { & $using:script -Tools $using:Tools -Part $_ } catch { "FAILED $_"; $_.ScriptStackTrace }
     }
     $results
@@ -127,7 +127,9 @@ function Wait-For([scriptblock]$Condition, [string]$What, [int]$Seconds = 10) {
     throw "Nothing after $Seconds s: $What"
 }
 $ids = @{ image = 100; tabs = 102; command = 103; run = 104; stop = 105; reset = 106; status = 107; yes = 108; no = 109; log = 110
-    size = 120; create = 122 }
+    size = 120; create = 122; moreSize = 125; enlarge = 127 }
+$tabs = 'mkfs', 'fsck', 'dump', 'sload', 'resize', 'defrag', 'label', 'inject'
+$programs = $tabs.ForEach({ $_ -eq 'label' ? 'f2fslabel' : "$_.f2fs" })
 function Get-Control([string]$Name) {
     if (!$script:controls) {
         $script:controls = @{}
@@ -148,7 +150,7 @@ function Test-Command([string]$Name, [string]$Expected) {
 }
 # Shows a page and returns its fields.
 function Show-Page([string]$Tool) {
-    [F2fsWindow]::SelectTab((Get-Control tabs), [int]($Tool -eq 'fsck'))
+    [F2fsWindow]::SelectTab((Get-Control tabs), $tabs.IndexOf($Tool))
     $page = Wait-For { [F2fsWindow]::Children($window) |
         Where-Object { [F2fsWindow]::Class($_) -eq 'F2fsPage' -and [F2fsWindow]::IsWindowVisible($_) } } 'a page'
     $script:fields = [F2fsWindow]::Children($page) | Where-Object { [F2fsWindow]::GetDlgCtrlID($_) -ge 1000 }
@@ -199,9 +201,15 @@ function Test-Fields([string]$Tool) {
             ('-o', '7.5'), ('-T', '0x65000000'), ('-e', 'mp3,gif'), ('-E', 'db'), ('-w', '4096')) {
         $samples[$pair[0]] = $pair[1]
     }
+    if ($Tool -eq 'dump') {
+        foreach ($option in '-n', '-s', '-a') { $samples[$option] = '3~-1' }
+        $samples['-o'] = 'C:\my files'
+    }
+    if ($Tool -eq 'defrag' -or $Tool -eq 'inject') { $samples.Clear() }
+    if ($Tool -eq 'defrag') { $samples['-l'] = '0x200' }
     Show-Page $Tool
     Set-Text image (Join-Path $folder 'disk.img')
-    $program = "$Tool.f2fs.exe"
+    $program = "$($programs[$tabs.IndexOf($Tool)]).exe"
     $plain = "$program disk.img"
     Test-Command 'no options' $plain
     $disabled = @()
@@ -209,7 +217,7 @@ function Test-Fields([string]$Tool) {
     foreach ($field in $fields) {
         $name = [F2fsWindow]::Name($field)
         $type = [F2fsWindow]::Class($field)
-        if ($type -notin 'Button', 'Edit', 'ComboBox' -or $name -in 'Add…', 'Add as alias…', 'Remove') { continue }
+        if ($type -notin 'Button', 'Edit', 'ComboBox' -or $name -in 'Add…', 'Add as alias…', 'Remove', 'Browse…') { continue }
         $option = if ($name -match '\((-[^)]+)\)') { $Matches[1] }
         if (![F2fsWindow]::IsWindowEnabled($field)) { $disabled += $option; continue }
         $changed++
@@ -222,7 +230,7 @@ function Test-Fields([string]$Tool) {
                 casefold { '-O casefold -C utf8' }
                 default { if ($option) { $option } else { "-O $name" } }
             }
-            Test-Command $name "$program $words disk.img"
+            Test-Command $name $(if ($name -eq 'Remove the label') { "$program disk.img `"`"" } else { "$program $words disk.img" })
             $entered++
         } elseif ($type -eq 'Edit') {
             $value = if ($option -and $samples.ContainsKey($option)) { $samples[$option] } else { '5' }
@@ -230,6 +238,7 @@ function Test-Fields([string]$Tool) {
             $word = if ($value.Contains(' ')) { "`"$value`"" } else { $value }
             Test-Command $name $(switch -Wildcard ($name) {
                 'Number of sectors' { "$program disk.img 5" }
+                'New label' { "$program disk.img 5" }
                 'Other arguments' { "$program 5 disk.img" }
                 '*(--*' { "$program $option=5 disk.img" }
                 default { "$program $option $word disk.img" }
@@ -252,8 +261,9 @@ function Test-Fields([string]$Tool) {
         Push reset
         Test-Command "reset after $name" $plain
     }
-    $unavailable = @{ mkfs = '-Z -m -S'; fsck = '-H -S' }
-    Test-Equal 'fields that are not available' $unavailable[$Tool] ($disabled -join ' ')
+    $unavailable = @{ mkfs = '-Z -m -S'; fsck = '-S'; dump = '-S'; defrag = '-S'; sload = '-C -p -s -S -c -r -a -L -m -i -x' }
+    Test-Equal "$Tool, fields that are not available" $unavailable[$Tool] ($disabled -join ' ')
+    if ($Tool -notin 'mkfs', 'fsck') { return "$Tool`: $changed fields, $entered values" }
 
     # Mistakes
     $number = Get-Field $(if ($Tool -eq 'mkfs') { '-s' } else { '-c' })
@@ -416,7 +426,11 @@ function Test-Files {
     }
 
     # The help menu, and the output as a file
-    foreach ($item in (211, 'Usage: mkfs.f2fs'), (212, 'mkfs.f2fs '), (213, 'Usage: fsck.f2fs'), (214, 'fsck.f2fs ')) {
+    $items = for ($tool = 0; $tool -lt $programs.Count; $tool++) {
+        , @((211 + $tool), "Usage: $($programs[$tool]) ")
+        , @((231 + $tool), "$($programs[$tool]) 1.")
+    }
+    foreach ($item in $items) {
         $null = Wait-For { [F2fsWindow]::IsWindowEnabled((Get-Control run)) } 'the end of the help'
         Choose-Menu $item[0]
         $null = Wait-For { (Get-Text log).Contains($item[1]) } "the output of menu item $($item[0])"
@@ -430,6 +444,104 @@ function Test-Files {
     "files: two files, moved files, stored paths, $($devices.Count) device names refused, help, saved output"
 }
 
+# One image goes through all the other tools.
+function Test-Tools {
+    $path = Join-Path $folder 'disk.img'
+    $source = (New-Item -ItemType Directory (Join-Path $folder 'source\sub')).Parent.FullName
+    [IO.File]::WriteAllText("$source\hello.txt", 'hello')
+    [IO.File]::WriteAllBytes("$source\sub\한글 이름.bin", [byte[]](1..200 * 1000))
+    [F2fsTestFile]::Create($path, 128MB).Dispose()
+    $null = & (Join-Path $Tools 'mkfs.f2fs.exe') $path
+    Set-Text image $path
+
+    Show-Page sload
+    [F2fsWindow]::Click(($fields | Where-Object { [F2fsWindow]::Name($_) -eq 'Browse…' }))
+    Close-Dialog (Get-Dialog) 2
+    [F2fsWindow]::SetText((Get-Field '-f'), $source)
+    Start-Check
+    Test-Equal 'result of loading' 'Loaded (exit code 0)' (Get-Text status)
+    [F2fsWindow]::SetText((Get-Field '-f'), "$source\missing")
+    Start-Check
+    Test-Equal 'result of loading nothing' 'Failed (exit code 255)' (Get-Text status)
+
+    Show-Page dump
+    [F2fsWindow]::Click((Get-Field '-r'))
+    Start-Run
+    $null = Wait-For { [F2fsWindow]::IsWindowVisible((Get-Control yes)) } 'the question of dump.f2fs'
+    Test-Equal 'question of dump.f2fs' $true (Get-Text status).StartsWith('Do you want to dump this folder into ')
+    Push no
+    Wait-Done
+    Test-Equal 'result without files' 'Done (exit code 0)' (Get-Text status)
+    [F2fsWindow]::Click((Get-Field '-f'))
+    [F2fsWindow]::SetText((Get-Field '-o'), (Join-Path $folder 'out'))
+    Start-Check
+    Test-Equal 'result of dumping' 'Done (exit code 0)' (Get-Text status)
+    Test-Equal 'files' ([F2fsTree]::new($source).Files -join '|') ([F2fsTree]::new((Join-Path $folder 'out')).Files -join '|')
+    Rename-Item (Join-Path $folder 'out\hello.txt') 'HELLO.txt'
+    Start-Check
+    Test-Equal 'result with a name in the way' 'Some files are missing (exit code 255)' (Get-Text status)
+
+    Show-Page label
+    foreach ($label in 'New 이름', $null, '') {
+        if ($label) { [F2fsWindow]::SetText((Get-Field 'New label'), $label) }
+        elseif ($null -ne $label) { [F2fsWindow]::Click((Get-Field 'Remove the label')) }
+        Start-Check
+        Test-Equal 'result of f2fslabel' 'Done (exit code 0)' (Get-Text status)
+        $wanted = if ($label) { 'label is changed to New 이름' } elseif ($null -eq $label) { 'label = New 이름' } else { "label is changed to `r`n" }
+        Test-Equal $wanted $true (Get-Text log).Contains($wanted)
+        Push reset
+        Test-Command 'reset of the label' 'f2fslabel.exe disk.img'
+    }
+
+    Show-Page resize
+    Set-Text moreSize '64'
+    Push enlarge
+    # The only button of a message has the number for cancelling.
+    Test-Equal 'no smaller file' $true (Answer-Dialog 2).Contains('already has 128 MiB')
+    Set-Text moreSize '256'
+    Push enlarge
+    $null = Wait-For { (Get-Text status) -ceq 'Image file enlarged' } 'the larger file'
+    Test-Equal 'size of the file' 256MB (Get-Item $path).Length
+    Start-Run
+    $null = Wait-For { [F2fsWindow]::IsWindowVisible((Get-Control yes)) } 'the question of resize.f2fs'
+    Push yes
+    Wait-Done
+    Test-Equal 'result of resizing' 'Done (exit code 0)' (Get-Text status)
+    $stream = [IO.File]::OpenRead($path)
+    $super = [byte[]]::new(64)
+    $stream.Position = 1024
+    $null = $stream.Read($super, 0, 64)
+    $stream.Dispose()
+    Test-Equal 'size of the volume' (256MB / 4096) ([BitConverter]::ToUInt64($super, 36))
+
+    Show-Page defrag
+    Start-Check
+    Test-Equal 'result of moving' 'Done (exit code 0)' (Get-Text status)
+
+    Show-Page inject
+    [F2fsWindow]::Click((Get-Field '--node'))
+    foreach ($pair in ('--mb', 'i_links'), ('--nid', '3'), ('--val', '9')) { [F2fsWindow]::SetText((Get-Field $pair[0]), $pair[1]) }
+    Test-Command 'inject' 'inject.f2fs.exe --node --nid=3 --mb=i_links --val=9 disk.img'
+    Choose-Menu 218
+    $null = Wait-For { (Get-Text log).Contains('i_links: inject inode i_links') } 'the members of a node'
+    $before = [F2fsTestFile]::Hash($path)
+    Start-Run
+    $null = Answer-Dialog $no
+    Test-Equal 'nothing broken after No' $before ([F2fsTestFile]::Hash($path))
+    Start-Run
+    $null = Answer-Dialog $yes
+    Wait-Done
+    Test-Equal 'result of breaking' 'Done (exit code 0)' (Get-Text status)
+
+    Show-Page fsck
+    Start-Run
+    $null = Wait-For { [F2fsWindow]::IsWindowVisible((Get-Control yes)) } 'the question of fsck.f2fs'
+    Push yes
+    Wait-Done
+    Test-Equal 'result of the repair' 'Errors were corrected (exit code 1)' (Get-Text status)
+    'tools: loaded, dumped, labelled, enlarged, resized, moved, broken and repaired one image'
+}
+
 $folder = New-WorkFolder 'gui'
 $process = Start-Process (Join-Path $Tools 'f2fs-gui.exe') -ArgumentList '--lang', 'en' -PassThru
 try {
@@ -437,6 +549,8 @@ try {
     switch ($Part) {
         images { Test-Images }
         files { Test-Files }
+        tools { Test-Tools }
+        others { foreach ($tool in $tabs[2..7]) { Test-Fields $tool } }
         default { Test-Fields $_ }
     }
     $null = [F2fsWindow]::PostMessageW($window, 0x10, 0, 0) # WM_CLOSE

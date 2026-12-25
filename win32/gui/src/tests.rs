@@ -6,7 +6,7 @@
 
 use crate::command::{self, Value};
 use crate::image;
-use crate::options::{Kind, Opt, Tool};
+use crate::options::{Kind, Opt, TOOLS, Tool};
 use crate::window::readable;
 use std::collections::BTreeMap;
 use std::fs;
@@ -39,12 +39,21 @@ fn strings(text: &str) -> Vec<&str> {
 /// The options that a tool takes, and whether each one has an argument
 fn accepted(tool: Tool) -> BTreeMap<String, bool> {
     let (text, long) = match tool {
-        Tool::Mkfs => (source("mkfs/f2fs_format_main.c"), String::new()),
-        Tool::Fsck => {
+        Tool::Mkfs => (source("mkfs/f2fs_format_main.c"), false),
+        Tool::Inject => (source("fsck/inject.c"), true),
+        _ => {
             let text = source("fsck/main.c");
-            let long = between(&text, "struct option long_opt[] = {", "};").to_string();
-            (text, long)
+            let (_, options) = text.split_once("void f2fs_parse_options(").unwrap();
+            let (_, options) = options
+                .split_once(&format!("!strcmp(\"{}\", prog)) {{", tool.name()))
+                .unwrap();
+            (options.to_string(), tool == Tool::Fsck)
         }
+    };
+    let long = if long {
+        between(&text, "struct option long_opt[] = {", "};").to_string()
+    } else {
+        String::new()
     };
     let short = between(&text, "option_string = \"", "\"").trim_start_matches(':');
     let mut options = BTreeMap::new();
@@ -62,12 +71,12 @@ fn accepted(tool: Tool) -> BTreeMap<String, bool> {
 
 #[test]
 fn every_option_is_in_the_window() {
-    for tool in [Tool::Mkfs, Tool::Fsck] {
+    for tool in TOOLS {
         let mut shown = BTreeMap::new();
         for option in tool.options() {
             for flag in option.flags {
                 let argument = match option.kind {
-                    Kind::Flag => false,
+                    Kind::Flag | Kind::ClearLabel => false,
                     // The words of an entry tell.
                     Kind::Choice(entries) => entries.iter().any(|(words, _)| {
                         words.first() == Some(flag) && words.len() == 2
@@ -86,7 +95,7 @@ fn every_option_is_in_the_window() {
         }
         // These are in the help menu.
         shown.insert("-V".into(), false);
-        if tool == Tool::Mkfs {
+        if matches!(tool, Tool::Mkfs | Tool::Inject) {
             shown.insert("-h".into(), false);
         }
         assert_eq!(shown, accepted(tool), "{}", tool.name());
@@ -292,6 +301,10 @@ fn quoting_and_splitting() {
 fn output_looks_like_in_a_console() {
     assert_eq!(readable(b"a\nb\r\nc\0d"), "a\r\nb\r\nc d");
     assert_eq!(readable(b"/file\x1b[2K\r/other: 5\n"), "/other: 5\r\n");
+    assert_eq!(
+        readable(b"\r [ - ] 1\r [ * ] 2\nend\r\n"),
+        " [ * ] 2\r\nend\r\n"
+    );
     assert_eq!(readable("가\n\u{fe}".as_bytes()), "가\r\n\u{fe}");
     assert_eq!(readable(b"\xff\n"), "\u{fffd}\r\n");
 }
@@ -377,4 +390,63 @@ fn tools_run_in_the_folder_of_the_image() {
         command::additional(Path::new(r"D:\x\b.img"), Some(&folder.0), true),
         "D:/x/b.img@b.img"
     );
+}
+
+#[test]
+fn values_of_the_other_tools() {
+    let text = |text: &str| Value::Text(text.into());
+    for (tool, flag, good, bad) in [
+        (
+            Tool::Dump,
+            "-i",
+            &["5", "0x1f", "0"][..],
+            &["1f", "0X1f", "010", "-1", "0x", " 5"][..],
+        ),
+        (
+            Tool::Dump,
+            "-n",
+            &["0~-1", "3~20"],
+            &["3", "3~", "~20", "3~-2", "-1~5", "0x1~2"],
+        ),
+        (
+            Tool::Inject,
+            "--val",
+            &["-1", "0xffffffff", "7"],
+            &["--1", "x", "-", "-0x"],
+        ),
+    ] {
+        for value in good {
+            assert!(words(tool, flag, text(value)).is_ok(), "{flag} {value}");
+        }
+        for value in bad {
+            assert!(words(tool, flag, text(value)).is_err(), "{flag} {value}");
+        }
+    }
+    let folder = text(" \"C:\\my files\" ");
+    assert_eq!(words(Tool::Sload, "-f", folder).unwrap(), "-f C:\\my files");
+    assert_eq!(words(Tool::Dump, "-o", text(" ")).unwrap(), "");
+
+    // The label comes after the image, and an empty one is not the same as none.
+    let mut options = Tool::Label.options();
+    let (label, clear) = (options.next().unwrap(), options.next().unwrap());
+    let after = |option, value| command::words(option, &value).unwrap().1;
+    assert_eq!(after(label, text("")), None);
+    assert_eq!(after(label, text("My label")), Some("My label".into()));
+    assert_eq!(after(clear, Value::Flag(false)), None);
+    assert_eq!(after(clear, Value::Flag(true)), Some("".into()));
+}
+
+#[test]
+fn images_only_grow() {
+    let folder = Folder::new("grow");
+    let path = folder.0.join("a.img");
+    fs::write(&path, "some data").unwrap();
+    image::enlarge(&path, 5 << 20).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().len(), 5 << 20);
+    assert_eq!(&fs::read(&path).unwrap()[..9], b"some data");
+    assert!(image::enlarge(&path, 5 << 20).is_err());
+    assert!(image::enlarge(&path, 1 << 20).is_err());
+    assert_eq!(fs::metadata(&path).unwrap().len(), 5 << 20);
+    assert!(image::enlarge(&folder.0.join("missing.img"), 512).is_err());
+    assert!(!folder.0.join("missing.img").exists());
 }
