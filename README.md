@@ -1,9 +1,21 @@
 # f2fs-tools for Windows
 
-`mkfs.f2fs` and `fsck.f2fs` as native Windows programs, built with Visual
-Studio (MSVC), and a window for both, written in Rust. The code of the tools is
+The programs of f2fs-tools as native Windows programs, built with Visual Studio
+(MSVC), and a window for them, written in Rust. The code of the tools is
 [f2fs-tools][upstream] with a small set of changes on top; the original
 [README](README) describes the tools themselves.
+
+| Program | |
+| --- | --- |
+| `mkfs.f2fs` | formats an image |
+| `fsck.f2fs` | checks and repairs it |
+| `dump.f2fs` | takes files out, and shows metadata |
+| `sload.f2fs` | puts the files of a folder in |
+| `resize.f2fs` | changes the size of the volume |
+| `defrag.f2fs` | moves blocks |
+| `f2fslabel` | shows or changes the label |
+| `inject.f2fs` | breaks a volume on purpose, to test `fsck.f2fs` |
+| `f2fs-gui` | a window for all of these |
 
 **Only image files are supported so far.** Disks, volumes and all other devices
 are refused before anything is read or written.
@@ -20,21 +32,25 @@ Cygwin and WSL are not needed.
 .\win32\build.ps1
 ```
 
-This puts `mkfs.f2fs.exe`, `fsck.f2fs.exe` and `f2fs-gui.exe` (x64) into
-`win32\build`. With `-NoGui` it builds only the first two, without Rust. They
-only use DLLs that are part of Windows. Version 1903 of Windows 10 or later is
-needed for file names and labels outside the ANSI code page.
+This puts the programs (x64) into `win32\build`. With `-NoGui` it leaves out the
+window, which needs Rust. They only use DLLs that are part of Windows. Version
+1903 of Windows 10 or later is needed for file names and labels outside the ANSI
+code page.
+
+`mkfs.f2fs.exe` is a program of its own. The others are copies of
+`fsck.f2fs.exe`, which goes by its name, as the links on Linux do.
 
 ## The window
 
-`f2fs-gui.exe` runs the two tools, which must be in the same folder, and shows
-their output. It has a field for every option of both, with the option as it is
+`f2fs-gui.exe` runs the tools, which must be in the same folder, and shows their
+output. It has a tab for each of them, with a field for every option as it is
 written on the command line, and shows the command that it is going to run.
 
-- It creates image files, asks before it formats one, and shows the questions
-  of `fsck.f2fs` as buttons.
-- Options that cannot work with image files on Windows are shown but disabled:
-  `-m`, `-Z` and `-S` of `mkfs.f2fs`, `-H` and `-S` of `fsck.f2fs`.
+- It creates image files and makes them larger, asks before it formats or breaks
+  one, and shows the questions of the tools as buttons.
+- Options that cannot work here are shown but disabled: those for sparse images
+  of Android (`-S`) and for zoned disks (`-m` and `-Z` of `mkfs.f2fs`), and those
+  of `sload.f2fs` for compression and for Android builds.
 - `-O` of `fsck.f2fs` has fields for `encrypt` and `casefold`. It accepts the
   other features too, but does nothing with them.
 - The tools run in the folder of the image. Additional files (`-c`) from that
@@ -54,6 +70,27 @@ fsutil file createnew disk.img 1073741824
 Options, output and exit codes are those of the Linux tools. Exit codes are
 limited to 0-255 as on Linux.
 
+```powershell
+.\win32\build\sload.f2fs.exe -f C:\files disk.img
+.\win32\build\dump.f2fs.exe -r -f -o C:\out disk.img
+```
+
+### Files between Windows and an image
+
+- Names that Windows does not allow, such as `a:b`, `CON` or `end.`, get other
+  characters (U+F000 plus the byte), which WSL and Cygwin also use for `:` and the
+  like. `sload.f2fs` turns them back, so nothing is lost on the way.
+- `dump.f2fs` never writes outside of its folder, whatever the names in the image
+  are, and does not follow links in it. What it cannot write, such as a second
+  name that differs only in upper and lower case, is reported, and the exit code
+  is then 255.
+- With `-L`, `dump.f2fs` makes symbolic links of WSL. They need no special rights,
+  but other programs cannot open them. With `-P`, it stores owner and mode where
+  WSL keeps them with the mount option `metadata`. `sload.f2fs` reads both.
+- Files without a mode from WSL get 0644 and folders 0755. Links and junctions of
+  Windows are loaded as links and not followed.
+- Extended attributes of files are not dumped.
+
 ## Differences from the original
 
 - An image that another program has open is refused, in place of the mount check
@@ -63,13 +100,18 @@ limited to 0-255 as on Linux.
 - The superblock has no kernel version, as there is no `/proc/version`.
 - `-t 1`, the default, zeros the old data. Space is only given back to the
   volume if the image is a sparse file.
-- `fsck.f2fs` does not copy lost files out of the image into `./lost_found`,
-  as names inside an image are not safe as Windows paths. Lost files can still
-  be moved to `lost+found` inside the image.
-- `-H` of `fsck.f2fs` (write hints) and `-S` (Android sparse images) are not
-  available.
-- `dump`, `defrag`, `resize`, `sload`, `f2fslabel` and `inject` are not built.
-  `fsck.f2fs.exe` must keep its name.
+- Android sparse images (`-S`) are not available, and `sload.f2fs` cannot
+  compress (no LZ4 or LZO). Write hints (`-H`) are accepted without an effect.
+
+These mistakes of the original are not repeated:
+
+- `sload.f2fs` damages files of more than about 3.4 MB in a volume with
+  `flexible_inline_xattr`. The fix is in the common code.
+- `dump.f2fs` cuts files of 4 GiB and more to the low 32 bits of their size.
+- `dump.f2fs` without `-L` writes zeros instead of the target of a long link.
+- `dump.f2fs -M` for a folder also writes its files into the current folder.
+- `dump.f2fs`, and `f2fslabel` without a new label, correct the superblocks of the
+  image if they need it. On Windows they never change it.
 
 Everything specific to Windows is in [win32](win32). Changes elsewhere are kept
 small, and also build on Linux.
@@ -81,12 +123,14 @@ of the same version in WSL. Exit codes, output and every byte of the images must
 be the same.
 
 ```powershell
-.\win32\tests\compare-mkfs.ps1 -LinuxTools /path/in/wsl/sbin
-.\win32\tests\compare-fsck.ps1 -LinuxTools /path/in/wsl/sbin -FixedTime /path/in/wsl/fixed-time.so -Image some.img
-.\win32\tests\refuse-devices.ps1
+$linux = @{ LinuxTools = '/path/in/wsl/sbin'; FixedTime = '/path/in/wsl/fixed-time.so' }
+.\win32\tests\compare-mkfs.ps1 -LinuxTools $linux.LinuxTools
+.\win32\tests\compare-fsck.ps1 @linux -Image some.img
+.\win32\tests\compare-tools.ps1 @linux -Image some.img
+.\win32\tests\compare-sload.ps1 @linux
 ```
 
-The window has its own tests, which do not need Linux. The first ones compare its
+The window has its own tests, also without Linux. The first ones compare its
 fields with the options in the C sources, so an option that a new version adds
 is not forgotten. `gui.ps1` operates the window, changes every field, and
 formats, checks and repairs images with it.
@@ -98,8 +142,19 @@ cargo test --manifest-path win32\gui\Cargo.toml
 
 `compare-fsck.ps1` checks and repairs copies of an image that are healthy, that
 `inject.f2fs` broke, or that have random changes. `fixed-time.c` tells how to
-make the library it needs. The Linux tools run in a namespace with an empty
-`/proc/version`, as the images would differ in the kernel version otherwise.
+make the library it needs. `compare-tools.ps1` does the same with the other tools
+and also compares the files that `dump.f2fs` writes. `compare-sload.ps1` takes a
+folder with difficult names from Linux to Windows and back into an image. The
+Linux tools run in a namespace with an empty `/proc/version`, as the images would
+differ in the kernel version otherwise.
+
+These do not need Linux. They check that devices are refused, and that hostile
+names and links do not lead out of a folder:
+
+```powershell
+.\win32\tests\refuse-devices.ps1
+.\win32\tests\outside-files.ps1
+```
 
 Some broken images make the original code read outside of its buffers. How
 `fsck.f2fs` ends then depends on what is in memory, so a case with random changes
