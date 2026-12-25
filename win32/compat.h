@@ -66,9 +66,18 @@ typedef int64_t off_t;
 typedef int64_t ssize_t;
 typedef unsigned short mode_t;
 
-/* 64-bit sizes, unlike the plain names in the CRT */
-#define stat _stat64
-#define fstat _fstat64
+/* All of it in 64 bits, unlike in the CRT */
+struct f2fs_stat {
+	uint64_t st_dev;
+	uint64_t st_ino;
+	uint32_t st_mode;
+	uint32_t st_nlink;
+	uint32_t st_uid;
+	uint32_t st_gid;
+	int64_t st_size;
+	int64_t st_mtime;
+};
+#define stat f2fs_stat
 
 #define S_IFMT   0170000
 #define S_IFSOCK 0140000
@@ -87,6 +96,19 @@ typedef unsigned short mode_t;
 #define S_ISCHR(mode)  S_ISTYPE(mode, S_IFCHR)
 #define S_ISFIFO(mode) S_ISTYPE(mode, S_IFIFO)
 
+#define S_ISUID 04000
+#define S_ISGID 02000
+#define S_ISVTX 01000
+#define S_IRWXU 0700
+#define S_IRWXG 0070
+#define S_IRWXO 0007
+
+#define O_RDONLY 0x0000
+#define O_WRONLY 0x0001
+#define O_RDWR   0x0002
+#define O_CREAT  0x0100
+#define O_TRUNC  0x0200
+
 #define PATH_MAX 4096
 
 #define strdup _strdup
@@ -100,6 +122,24 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset);
 ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset);
 int fsync(int fd);
 int close(int fd);
+ssize_t read(int fd, void *buf, size_t count);
+ssize_t write(int fd, const void *buf, size_t count);
+int asprintf(char **out, const char *format, ...);
+void *tsearch(const void *key, void **root,
+		int (*compare)(const void *, const void *));
+
+/* files.c */
+struct dirent {
+	char *d_native;		/* the name in Windows, for paths */
+	char d_name[256];	/* the name in F2FS */
+};
+int open(const char *path, int flags, ...);
+int lstat(const char *path, struct stat *st);
+ssize_t readlink(const char *path, char *buf, size_t size);
+int alphasort(const struct dirent **a, const struct dirent **b);
+int scandir(const char *path, struct dirent ***list,
+		int (*filter)(const struct dirent *),
+		int (*compare)(const struct dirent **, const struct dirent **));
 
 /* mkfs and fsck make root own what they create, as they do on Linux. */
 static inline unsigned int getuid(void) { return 0; }
@@ -127,6 +167,10 @@ int f2fs_main(int argc, char *argv[]);
 
 /* image.c */
 int f2fs_zero_image(int fd, uint64_t bytes);
+int f2fs_names_device(const char *path);
+
+/* files.c: the full path, or the end of the program if it is a device */
+char *f2fs_absolute_path(const char *path);
 
 /* The last part of a path without ".exe", in lower case. */
 char *f2fs_program_name(const char *path);

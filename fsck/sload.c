@@ -10,6 +10,8 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
+ *
+ * Changed in December 2026 for f2fs-tools-windows, to build with MSVC.
  */
 #define _GNU_SOURCE
 #include "fsck.h"
@@ -17,6 +19,11 @@
 #include <dirent.h>
 #ifdef HAVE_MNTENT_H
 #include <mntent.h>
+#endif
+#ifdef _MSC_VER
+#include "files.h"
+#else
+#define d_native d_name		/* win32/compat.h has two names for a file */
 #endif
 
 #ifdef HAVE_LIBSELINUX
@@ -28,7 +35,7 @@ typedef void (*fs_config_f)(const char *path, int dir,
 			    unsigned *uid, unsigned *gid,
 			    unsigned *mode, uint64_t *capabilities);
 
-#ifndef _WIN32
+#if !defined(_WIN32) || defined(_MSC_VER)
 static fs_config_f fs_config_func = NULL;
 
 #ifdef HAVE_SELINUX_ANDROID_H
@@ -101,7 +108,7 @@ static int set_selinux_xattr(struct f2fs_sb_info *sbi, const char *path,
 #define set_selinux_xattr(...)	0
 #endif
 
-#ifndef _WIN32
+#if !defined(_WIN32) || defined(_MSC_VER)
 static int set_perms_and_caps(struct dentry *de)
 {
 	uint64_t capabilities = 0;
@@ -228,7 +235,7 @@ static int build_directory(struct f2fs_sb_info *sbi, const char *full_path,
 					dir_path, namelist[i]->d_name);
 		ASSERT(ret > 0);
 		ret = asprintf(&dentries[i].full_path, "%s/%s",
-					full_path, namelist[i]->d_name);
+					full_path, namelist[i]->d_native);
 		ASSERT(ret > 0);
 		free(namelist[i]);
 
@@ -345,6 +352,11 @@ skip:
 int f2fs_sload(struct f2fs_sb_info *sbi)
 {
 	int ret = 0;
+
+#ifdef _MSC_VER
+	if (f2fs_check_source(c.from_dir))
+		return -1;
+#endif
 
 	/* this requires for the below sanity checks */
 	fsck_init(sbi);

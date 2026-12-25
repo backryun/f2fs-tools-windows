@@ -114,6 +114,59 @@ int close(int fd)
 	return _close(fd);
 }
 
+ssize_t read(int fd, void *buf, size_t count)
+{
+	return _read(fd, buf, (unsigned int)min(count, MAX_IO_SIZE));
+}
+
+ssize_t write(int fd, const void *buf, size_t count)
+{
+	return _write(fd, buf, (unsigned int)min(count, MAX_IO_SIZE));
+}
+
+int asprintf(char **out, const char *format, ...)
+{
+	va_list args;
+	int len;
+
+	va_start(args, format);
+	len = _vscprintf(format, args);
+	va_end(args);
+	if (len < 0)
+		return -1;
+	*out = malloc((size_t)len + 1);
+	if (!*out)
+		return -1;
+	va_start(args, format);
+	vsnprintf(*out, (size_t)len + 1, format, args);
+	va_end(args);
+	return len;
+}
+
+/* A binary tree. The result points to the key in its node, as the first member. */
+struct tree_node {
+	const void *key;
+	struct tree_node *left, *right;
+};
+
+void *tsearch(const void *key, void **root,
+		int (*compare)(const void *, const void *))
+{
+	struct tree_node **node = (struct tree_node **)root;
+
+	while (*node) {
+		int order = compare(key, (*node)->key);
+
+		if (!order)
+			return *node;
+		node = order < 0 ? &(*node)->left : &(*node)->right;
+	}
+	*node = calloc(1, sizeof(**node));
+	if (*node)
+		(*node)->key = key;
+	return *node;
+}
+
 int clock_gettime(int clock, struct timespec *now)
 {
 	LARGE_INTEGER ticks, frequency;

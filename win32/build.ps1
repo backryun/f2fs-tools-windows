@@ -42,9 +42,12 @@ $common = 'lib\libf2fs.c', 'lib\libf2fs_io.c', 'lib\libf2fs_zoned.c', 'lib\nls_u
     'win32\compat.c', 'win32\getopt.c', 'win32\image.c'
 $programs = [ordered]@{
     'mkfs.f2fs' = 'mkfs\f2fs_format_main.c', 'mkfs\f2fs_format.c', 'mkfs\f2fs_format_utils.c'
-    'fsck.f2fs' = @('main', 'fsck', 'dump', 'mount', 'node', 'segment', 'dir', 'xattr', 'dict',
-        'mkquota', 'quotaio', 'quotaio_tree', 'quotaio_v2').ForEach({ "fsck\$_.c" })
+    'fsck.f2fs' = @('main', 'fsck', 'dump', 'mount', 'defrag', 'resize', 'node', 'segment', 'dir',
+        'sload', 'xattr', 'compress', 'dict', 'mkquota', 'quotaio', 'quotaio_tree', 'quotaio_v2',
+        'inject').ForEach({ "fsck\$_.c" }) + 'win32\files.c'
 }
+# The same program under other names, which are links to it on Linux
+$copies = 'dump.f2fs', 'resize.f2fs', 'defrag.f2fs', 'sload.f2fs', 'f2fslabel', 'inject.f2fs'
 $compile = @(
     '/nologo', '/c', '/MP', '/std:c17', '/utf-8', '/O2', '/MT', '/GS', '/guard:cf', '/Z7', '/W3'
     # Implicit declarations and mixed pointer types are errors.
@@ -56,8 +59,10 @@ $compile = @(
     "/DF2FS_MAJOR_VERSION=$major", "/DF2FS_MINOR_VERSION=$minor"
     '/Iwin32', '/Iinclude', '/FIcompat.h'
 )
+# Folders in folders take space on the stack, and the default of 1 MB is less
+# than what Linux gives.
 $link = '/NOLOGO', '/INCREMENTAL:NO', '/OPT:REF', '/OPT:ICF', '/GUARD:CF', '/DEBUG', '/Brepro', '/PDBALTPATH:%_PDB%',
-    '/MANIFEST:EMBED', '/MANIFESTINPUT:win32\utf8.manifest', 'bcrypt.lib'
+    '/STACK:0x4000000', '/MANIFEST:EMBED', '/MANIFESTINPUT:win32\utf8.manifest', 'bcrypt.lib', 'ntdll.lib'
 
 $objects = Join-Path $OutDir 'obj'
 if (Test-Path $objects) { Remove-Item -Recurse -Force $objects }
@@ -76,7 +81,8 @@ foreach ($name in $programs.Keys) {
 }
 cmd /d /c $steps | Out-Host
 if ($LASTEXITCODE) { throw 'The build failed.' }
-$built = @($programs.Keys)
+foreach ($name in $copies) { Copy-Item "$OutDir\fsck.f2fs.exe" "$OutDir\$name.exe" }
+$built = @($programs.Keys) + $copies
 
 if (!$NoGui) {
     # Cargo looks for its settings in the current folder.

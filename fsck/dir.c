@@ -700,10 +700,6 @@ static int cmp_from_devino(const void *a, const void *b) {
 struct hardlink_cache_entry *f2fs_search_hardlink(struct f2fs_sb_info *sbi,
 						struct dentry *de)
 {
-#ifndef WITH_SLOAD	/* nobody else sets from_devino */
-	ASSERT(0);
-	return NULL;
-#else
 	struct hardlink_cache_entry *find_hardlink = NULL;
 	struct hardlink_cache_entry *found_hardlink = NULL;
 	void *search_result;
@@ -724,7 +720,6 @@ struct hardlink_cache_entry *f2fs_search_hardlink(struct f2fs_sb_info *sbi,
 		free(find_hardlink);
 
 	return found_hardlink;
-#endif
 }
 
 int f2fs_create(struct f2fs_sb_info *sbi, struct dentry *de)
@@ -852,7 +847,7 @@ write_child_dir:
 	update_free_segments(sbi);
 	MSG(1, "Info: Create %s -> %s\n"
 		"  -- ino=%x, type=%x, mode=%x, uid=%x, "
-		"gid=%x, cap=%"PRIx64", size=%lu, link=%u "
+		"gid=%x, cap=%"PRIx64", size=%"PRIu64", link=%u "
 		"blocks=%"PRIx64" pino=%x\n",
 		de->full_path, de->path,
 		de->ino, de->file_type, de->mode,

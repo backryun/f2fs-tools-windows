@@ -226,7 +226,7 @@ struct dentry {
 	const u8 *name;
 	int len;
 	char *link;
-	unsigned long size;
+	u64 size;
 	u8 file_type;
 	u16 mode;
 	u16 uid;

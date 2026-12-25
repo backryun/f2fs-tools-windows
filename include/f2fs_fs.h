@@ -43,7 +43,7 @@
 
 #ifdef WITH_ANDROID
 #include <android_config.h>
-#elif !defined(_MSC_VER)	/* only fsck for now, see README.md */
+#else
 #define WITH_DUMP
 #define WITH_DEFRAG
 #define WITH_RESIZE

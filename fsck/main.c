@@ -31,6 +31,9 @@
 #include <stdbool.h>
 #include "quotaio.h"
 #include "compress.h"
+#ifdef _MSC_VER
+#include "files.h"
+#endif
 #ifdef WITH_INJECT
 #include "inject.h"
 #else
@@ -48,6 +51,9 @@ INIT_FEATURE_TABLE;
 #if defined(WITH_SLOAD) || defined(WITH_DUMP)
 static char *absolute_path(const char *file)
 {
+#ifdef _MSC_VER
+	return f2fs_absolute_path(file);
+#else
 	char *ret;
 	char cwd[PATH_MAX];
 
@@ -62,6 +68,7 @@ static char *absolute_path(const char *file)
 	} else
 		ret = strdup(file);
 	return ret;
+#endif
 }
 #endif
 
@@ -269,13 +276,6 @@ void f2fs_parse_options(int argc, char *argv[])
 	for (i = 0; i < strlen(prog); i++) {
 		if (prog[i] == '_')
 			prog[i] = '.';
-	}
-#endif
-#ifdef _MSC_VER
-	if (strcmp("fsck.f2fs", prog)) {
-		MSG(0, "\tError: %s is not supported on Windows yet. "
-			"The program must be named fsck.f2fs.exe.\n", prog);
-		exit(1);
 	}
 #endif
 	if (argc < 2) {
@@ -561,7 +561,7 @@ void f2fs_parse_options(int argc, char *argv[])
 				dump_opt.base_path = absolute_path(optarg);
 				break;
 			case 'P':
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(_MSC_VER)
 				MSG(0, "-P not supported for Windows\n");
 				err = EWRONG_OPT;
 #else
@@ -569,7 +569,7 @@ void f2fs_parse_options(int argc, char *argv[])
 #endif
 				break;
 			case 'L':
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(_MSC_VER)
 				MSG(0, "-L not supported for Windows\n");
 				err = EWRONG_OPT;
 #else
@@ -940,7 +940,7 @@ void f2fs_parse_options(int argc, char *argv[])
 #endif /* WITH_INJECT */
 	}
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(_MSC_VER)
 	if (c.need_whint) {
 		MSG(0, "-H not supported for Windows\n");
 		err = EWRONG_OPT;
@@ -1352,6 +1352,10 @@ fsck_again:
 #ifdef WITH_DUMP
 	case DUMP:
 		do_dump(sbi);
+#ifdef _MSC_VER
+		if (f2fs_dump_errors())
+			ret = -1;
+#endif
 		break;
 #endif
 #ifdef WITH_DEFRAG

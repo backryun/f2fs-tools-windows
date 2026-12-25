@@ -460,7 +460,6 @@ void f2fs_filesize_update(struct f2fs_sb_info *sbi, nid_t ino, u64 filesize)
 	free(inode);
 }
 
-#ifdef WITH_SLOAD
 #define MAX_BULKR_RETRY 5
 int bulkread(int fd, void *rbuf, size_t rsize, bool *eof)
 {
@@ -488,7 +487,6 @@ int bulkread(int fd, void *rbuf, size_t rsize, bool *eof)
 		*eof = (cur == 0);
 	return n;
 }
-#endif
 
 u64 f2fs_fix_mutable(struct f2fs_sb_info *sbi, nid_t ino, pgoff_t offset,
 		unsigned int compressed)
@@ -610,12 +608,11 @@ exit:
 	free(inode);
 }
 
-#ifdef WITH_SLOAD
 int f2fs_build_file(struct f2fs_sb_info *sbi, struct dentry *de)
 {
 	int fd, n = -1;
 	pgoff_t off = 0;
-	u8 buffer[F2FS_BLKSIZE];
+	u8 buffer[F2FS_MAX_BLKSIZE];
 	struct node_info ni;
 	struct f2fs_node *node_blk;
 
@@ -762,13 +759,12 @@ int f2fs_build_file(struct f2fs_sb_info *sbi, struct dentry *de)
 
 	MSG(1, "Info: Create %s -> %s\n"
 		"  -- ino=%x, type=%x, mode=%x, uid=%x, "
-		"gid=%x, cap=%"PRIx64", size=%lu, pino=%x\n",
+		"gid=%x, cap=%"PRIx64", size=%"PRIu64", pino=%x\n",
 		de->full_path, de->path,
 		de->ino, de->file_type, de->mode,
 		de->uid, de->gid, de->capabilities, de->size, de->pino);
 	return 0;
 }
-#endif
 
 int update_block(struct f2fs_sb_info *sbi, void *buf, u32 *blkaddr,
 		struct f2fs_node *node_blk)

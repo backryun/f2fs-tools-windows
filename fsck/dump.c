@@ -22,6 +22,9 @@
 #include <linux/xattr.h>
 #endif
 #include <locale.h>
+#ifdef _MSC_VER
+#include "files.h"
+#endif
 
 #define BUF_SZ	128
 
@@ -264,6 +267,11 @@ static void dump_folder_contents(struct f2fs_sb_info *sbi, u8 *bitmap,
 	int name_len;
 	char name[F2FS_NAME_LEN + 1] = {0};
 
+#ifdef _MSC_VER
+	/* Showing where a folder is must not write files next to the image. */
+	if (c.show_file_map)
+		return;
+#endif
 	for (i = 0; i < max; i++) {
 		if (test_bit_le(i, bitmap) == 0)
 			continue;
@@ -328,6 +336,15 @@ static void dump_data_blk(struct f2fs_sb_info *sbi, __u64 offset, u32 blkaddr, i
 
 		dump_folder_contents(sbi, d->dentry_bitmap, F2FS_DENTRY_BLOCK_DENTRIES(d),
 					F2FS_DENTRY_BLOCK_FILENAMES(d), NR_DENTRY_IN_BLOCK);
+#if defined(_MSC_VER)
+	} else if (S_ISLNK(type) && c.preserve_symlinks) {
+		if (!offset)
+			f2fs_dump_symlink(buf, c.dump_sym_target_len,
+					c.dump_symlink);
+	} else {
+		f2fs_dump_write(c.dump_fd, buf, offset, F2FS_BLKSIZE);
+	}
+#else
 #if !defined(_WIN32)
 	} if (S_ISLNK(type)) {
 		dev_write_symlink(buf, c.dump_sym_target_len);
@@ -336,6 +353,7 @@ static void dump_data_blk(struct f2fs_sb_info *sbi, __u64 offset, u32 blkaddr, i
 		/* write blkaddr */
 		dev_write_dump(buf, offset, F2FS_BLKSIZE);
 	}
+#endif
 }
 
 static void dump_node_blk(struct f2fs_sb_info *sbi, int ntype,
@@ -486,6 +504,21 @@ static void dump_xattr(struct f2fs_sb_info *sbi, struct f2fs_node *node_blk, int
 
 	free(xattr);
 }
+#elif defined(_MSC_VER)
+static void dump_xattr(struct f2fs_sb_info *sbi, struct f2fs_node *node_blk,
+				int UNUSED(type))
+{
+	void *xattr = read_all_xattrs(sbi, node_blk, true);
+	struct f2fs_xattr_entry *ent;
+
+	if (!xattr)
+		return;
+	ent = XATTR_FIRST_ENTRY(xattr);
+	if (!IS_XATTR_LAST_ENTRY(ent))
+		MSG(0, "Info: The extended attributes of ino 0x%x are not kept\n",
+			le32_to_cpu(F2FS_NODE_FOOTER(node_blk)->ino));
+	free(xattr);
+}
 #else
 static void dump_xattr(struct f2fs_sb_info *UNUSED(sbi),
 				struct f2fs_node *UNUSED(node_blk), int UNUSED(is_dir))
@@ -506,6 +539,19 @@ static int dump_inode_blk(struct f2fs_sb_info *sbi, u32 nid,
 	if ((node_blk->i.i_inline & F2FS_INLINE_DATA)) {
 		DBG(3, "ino[0x%x] has inline data!\n", nid);
 		/* recover from inline data */
+#if defined(_MSC_VER)
+		u32 max = MAX_INLINE_DATA(node_blk);
+
+		if (c.show_file_map)
+			;	/* It is in the inode, and there is no file. */
+		else if (S_ISLNK(type) && c.preserve_symlinks)
+			f2fs_dump_symlink(inline_data_addr(node_blk),
+				(u32)c.dump_sym_target_len < max ?
+				c.dump_sym_target_len : max, c.dump_symlink);
+		else
+			f2fs_dump_write(c.dump_fd, inline_data_addr(node_blk),
+				0, max);
+#else
 #if !defined(_WIN32)
 		if (S_ISLNK(type) && c.preserve_symlinks) {
 			dev_write_symlink(inline_data_addr(node_blk), c.dump_sym_target_len);
@@ -515,6 +561,7 @@ static int dump_inode_blk(struct f2fs_sb_info *sbi, u32 nid,
 			dev_write_dump(inline_data_addr(node_blk),
 						0, MAX_INLINE_DATA(node_blk));
 		}
+#endif
 		ret = -1;
 		goto dump_xattr;
 	}
@@ -584,7 +631,49 @@ dump_xattr:
 	return ret;
 }
 
-#ifndef _MSC_VER
+#ifdef _MSC_VER
+/*
+ * Names from an image are not safe as Windows paths, so win32/files.c makes the
+ * files. What cannot be made is left out, and dump.f2fs ends with an error.
+ * These return whether there is a file now.
+ */
+static bool dump_file(struct f2fs_sb_info *sbi, struct node_info *ni,
+				struct f2fs_node *node_blk, char *path)
+{
+	c.dump_fd = f2fs_dump_create(path);
+	if (c.dump_fd < 0)
+		return false;
+	dump_inode_blk(sbi, ni->ino, node_blk);
+	f2fs_dump_close(path, c.dump_fd, le64_to_cpu(node_blk->i.i_size));
+	c.dump_fd = -1;
+	return true;
+}
+
+static bool dump_link(struct f2fs_sb_info *sbi, struct node_info *ni,
+				struct f2fs_node *node_blk, char *name)
+{
+	u64 len = le64_to_cpu(node_blk->i.i_size);
+	int errors = f2fs_dump_errors();
+
+	if (!c.preserve_symlinks)
+		return dump_file(sbi, ni, node_blk, name);
+	c.dump_symlink = name;
+	c.dump_sym_target_len = (int)(len < F2FS_BLKSIZE ? len : F2FS_BLKSIZE);
+	dump_inode_blk(sbi, ni->ino, node_blk);
+	return f2fs_dump_errors() == errors;
+}
+
+static bool dump_folder(struct f2fs_sb_info *sbi, struct node_info *ni,
+				struct f2fs_node *node_blk, char *path, int is_root)
+{
+	if (!is_root && f2fs_dump_enter(path))
+		return false;
+	dump_inode_blk(sbi, ni->ino, node_blk);
+	if (!is_root)
+		f2fs_dump_leave();
+	return true;
+}
+#else
 static void dump_file(struct f2fs_sb_info *sbi, struct node_info *ni,
 				struct f2fs_node *node_blk, char *path)
 {
@@ -659,6 +748,9 @@ static int dump_filesystem(struct f2fs_sb_info *sbi, struct node_info *ni,
 	char ans[255] = {0};
 	int is_encrypted = file_is_encrypt(inode);
 	int is_root = sbi->root_ino_num == ni->nid;
+#ifdef _MSC_VER
+	bool made;
+#endif
 	int ret;
 
 	if (!S_ISDIR(imode) && ilinks != 1) {
@@ -702,12 +794,8 @@ static int dump_filesystem(struct f2fs_sb_info *sbi, struct node_info *ni,
 	if (!strcasecmp(ans, "y")) {
 dump:
 #ifdef _MSC_VER
-		/*
-		 * The names in the image can hold a backslash or belong to a device,
-		 * so they are not safe as Windows paths.
-		 */
-		MSG(0, "Restoring files to a folder is not supported on Windows yet\n");
-		return -1;
+		if (is_base && f2fs_dump_begin(base_path))
+			return -1;
 #else
 		if (is_base) {
 			ASSERT(getcwd(path, sizeof(path)) != NULL);
@@ -720,6 +808,7 @@ dump:
 			ASSERT(ret == 0 || errno == EEXIST);
 			ASSERT(chdir(base_path) == 0);
 		}
+#endif
 
 		/* make a file */
 		if (!is_root) {
@@ -733,6 +822,20 @@ dump:
 			}
 		}
 
+#ifdef _MSC_VER
+		if (S_ISREG(imode))
+			made = dump_file(sbi, ni, node_blk, name);
+		else if (S_ISDIR(imode))
+			made = dump_folder(sbi, ni, node_blk, name, is_root);
+		else
+			made = dump_link(sbi, ni, node_blk, name);
+		if (c.preserve_perms && made)
+			f2fs_dump_owner(is_root ? NULL : name, imode,
+				le32_to_cpu(inode->i_uid),
+				le32_to_cpu(inode->i_gid));
+		if (is_base)
+			f2fs_dump_end();
+#else
 		if (S_ISREG(imode)) {
 			dump_file(sbi, ni, node_blk, name);
 		} else if (S_ISDIR(imode)) {

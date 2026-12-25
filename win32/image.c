@@ -33,7 +33,7 @@ static bool is_drive(const char *path)
  * device. In the \\.\ and \\?\ namespaces only \\?\C:\file and
  * \\?\UNC\server\share\file can be files.
  */
-static bool names_device(const char *path)
+int f2fs_names_device(const char *path)
 {
 	const char *name;
 
@@ -93,7 +93,7 @@ static int open_image(const char *path, DWORD access, HANDLE *image)
 	HANDLE probe;
 	DWORD error;
 
-	if (names_device(path))
+	if (f2fs_names_device(path))
 		goto refuse;
 
 	/* Look at it before asking for any access to its data. */
@@ -167,14 +167,24 @@ int get_device_info(int i)
 	LARGE_INTEGER size;
 	HANDLE image;
 	int flags = _O_RDWR;
+	bool reads;
 	int ret;
 
 	if (c.sparse_mode)
 		return f2fs_init_sparse_file();
 
-	ret = open_image(dev->path, GENERIC_READ | GENERIC_WRITE, &image);
+	/*
+	 * Whoever only looks at an image must not change it. The original updates
+	 * the superblocks even then if there is something to correct in them.
+	 */
+	if (c.func == DUMP || (c.func == LABEL && !c.vol_label))
+		c.dry_run = 1;
+	reads = c.dry_run && c.func != FSCK;
+	ret = reads ? -EACCES : open_image(dev->path,
+			GENERIC_READ | GENERIC_WRITE, &image);
 	/* A check that repairs nothing can do with a read-only file. */
-	if (ret == -EACCES && c.func == FSCK && !c.fix_on && !c.auto_fix) {
+	if (reads || (ret == -EACCES && c.func == FSCK && !c.fix_on &&
+				!c.auto_fix)) {
 		flags = _O_RDONLY;
 		ret = open_image(dev->path, GENERIC_READ, &image);
 	}
