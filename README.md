@@ -1,5 +1,7 @@
 # f2fs-tools for Windows
 
+[한국어](README.ko.md)
+
 The programs of f2fs-tools as native Windows programs, built with Visual Studio
 (MSVC), and a window for them, written in Rust. The code of the tools is
 [f2fs-tools][upstream] with a small set of changes on top; the original
@@ -60,7 +62,8 @@ written on the command line, and shows the command that it is going to run.
   other features too, but does nothing with them.
 - The tools run in the folder of the image. Additional files (`-c`) from that
   folder are stored without a path, so the folder can be moved as a whole.
-- It is in English or Korean, like Windows. `--lang en` or `--lang ko` chooses.
+- It is in English or Korean, like Windows, and so is the output of the tools in
+  it. `--lang en` or `--lang ko` chooses.
 
 ## The command line
 
@@ -79,6 +82,10 @@ limited to 0-255 as on Linux.
 .\win32\build\sload.f2fs.exe -f C:\files disk.img
 .\win32\build\dump.f2fs.exe -r -f -o C:\out disk.img
 ```
+
+On the command line, the output stays in English for the sake of scripts, unless
+the environment variable `F2FS_LANG` is `ko`. Names of members, lists of metadata
+and what `-d` adds are in English in any case.
 
 ### Files between Windows and an image
 
@@ -137,8 +144,9 @@ $linux = @{ LinuxTools = '/path/in/wsl/sbin'; FixedTime = '/path/in/wsl/fixed-ti
 
 The window has its own tests, also without Linux. The first ones compare its
 fields with the options in the C sources, so an option that a new version adds
-is not forgotten. `gui.ps1` operates the window, changes every field, and
-formats, checks and repairs images with it.
+is not forgotten, and the Korean messages with those in the sources. `gui.ps1`
+operates the window, changes every field, and formats, checks and repairs images
+with it.
 
 ```powershell
 cargo test --manifest-path win32\gui\Cargo.toml

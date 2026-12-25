@@ -41,7 +41,7 @@ jobs:
         run: |
           $files = (New-Item -ItemType Directory package).FullName
           $symbols = (New-Item -ItemType Directory symbols).FullName
-          Copy-Item win32\build\*.exe, COPYING, README.md $files
+          Copy-Item win32\build\*.exe, COPYING, README.md, README.ko.md $files
           Copy-Item win32\build\*.pdb, win32\build\gui\release\f2fs_gui.pdb $symbols
           # The MIT license of the code in the window asks for its text.
           $crates = (cargo metadata --locked --format-version 1 --manifest-path win32\gui\Cargo.toml | ConvertFrom-Json).packages
