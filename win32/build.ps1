@@ -1,4 +1,5 @@
-# Builds mkfs.f2fs.exe and fsck.f2fs.exe with Visual Studio (MSVC, x64).
+# Builds mkfs.f2fs.exe and fsck.f2fs.exe with Visual Studio (MSVC, x64), and
+# f2fs-gui.exe with Rust.
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License version 2 as
@@ -7,7 +8,9 @@
 param(
     [string]$OutDir = (Join-Path $PSScriptRoot 'build'),
     # A Visual Studio folder. The newest one is used by default.
-    [string]$VisualStudio
+    [string]$VisualStudio,
+    # Build only the two command line tools, which does not need Rust.
+    [switch]$NoGui
 )
 $ErrorActionPreference = 'Stop'
 $top = Split-Path $PSScriptRoot
@@ -20,6 +23,9 @@ if (!$VisualStudio) {
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
     }
     if (!$VisualStudio) { throw 'Visual Studio with the C++ x64 tools was not found.' }
+}
+if (!$NoGui -and !(Get-Command cargo -ErrorAction Ignore)) {
+    throw 'Rust (cargo) was not found. Install it, or use -NoGui to build only the command line tools.'
 }
 $vcvars = Join-Path $VisualStudio 'VC\Auxiliary\Build\vcvars64.bat'
 if (!(Test-Path $vcvars)) { throw "$vcvars was not found." }
@@ -70,4 +76,16 @@ foreach ($name in $programs.Keys) {
 }
 cmd /d /c $steps | Out-Host
 if ($LASTEXITCODE) { throw 'The build failed.' }
-Get-Item ($programs.Keys | ForEach-Object { Join-Path $OutDir "$_.exe" })
+$built = @($programs.Keys)
+
+if (!$NoGui) {
+    # Cargo looks for its settings in the current folder.
+    Push-Location (Join-Path $PSScriptRoot 'gui')
+    try {
+        cargo build --release --locked --target-dir (Join-Path $OutDir 'gui') | Out-Host
+        if ($LASTEXITCODE) { throw 'The build of the window failed.' }
+    } finally { Pop-Location }
+    Copy-Item (Join-Path $OutDir 'gui\release\f2fs-gui.exe') $OutDir
+    $built += 'f2fs-gui'
+}
+Get-Item ($built | ForEach-Object { Join-Path $OutDir "$_.exe" })
