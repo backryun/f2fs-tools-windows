@@ -40,6 +40,11 @@ code page.
 `mkfs.f2fs.exe` is a program of its own. The others are copies of
 `fsck.f2fs.exe`, which goes by its name, as the links on Linux do.
 
+GitHub also builds and tests every push. The programs are attached to the
+[runs][runs] for up to 90 days, and can be downloaded after signing in to GitHub.
+
+[runs]: https://github.com/backryun/f2fs-tools-windows/actions/workflows/windows.yml
+
 ## The window
 
 `f2fs-gui.exe` runs the tools, which must be in the same folder, and shows their

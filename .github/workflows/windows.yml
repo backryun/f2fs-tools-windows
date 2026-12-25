@@ -1,0 +1,56 @@
+# Builds and tests the programs for Windows. ci.yml is the one of the original.
+name: Windows
+
+on:
+  push:
+    branches: [windows]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        run: .\win32\build.ps1
+      - name: Test the options of the window
+        run: cargo test --locked --manifest-path win32\gui\Cargo.toml
+      - name: Use a temporary folder without a short name (RUNNER~1)
+        run: '"TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV'
+      - name: Test the refusal of devices
+        run: .\win32\tests\refuse-devices.ps1
+      - name: Test hostile names and links
+        run: .\win32\tests\outside-files.ps1
+      - name: Test the window
+        run: .\win32\tests\gui.ps1
+      - name: Collect the files
+        id: collect
+        run: |
+          $files = (New-Item -ItemType Directory package).FullName
+          $symbols = (New-Item -ItemType Directory symbols).FullName
+          Copy-Item win32\build\*.exe, COPYING, README.md $files
+          Copy-Item win32\build\*.pdb, win32\build\gui\release\f2fs_gui.pdb $symbols
+          # The MIT license of the code in the window asks for its text.
+          $crates = (cargo metadata --locked --format-version 1 --manifest-path win32\gui\Cargo.toml | ConvertFrom-Json).packages
+          $crate = Split-Path ($crates | Where-Object name -eq windows-sys).manifest_path
+          Copy-Item $crate\license-mit $files\LICENSE-windows-sys.txt
+          Copy-Item "$(rustc --print sysroot)\share\doc\rust\COPYRIGHT-library.html" $files\LICENSE-rust.html
+          $version = Get-Content VERSION -TotalCount 1
+          "name=f2fs-tools-$version-windows-x64-$(git rev-parse --short HEAD)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.collect.outputs.name }}
+          path: package
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.collect.outputs.name }}-symbols
+          path: symbols
+          if-no-files-found: error
