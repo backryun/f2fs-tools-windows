@@ -117,11 +117,6 @@ $cases | ForEach-Object -ThrottleLimit $Jobs -Parallel {
 Rename-Item "$shared\cases.new" 'cases'
 $linux | Receive-Job -Wait -AutoRemoveJob | Out-Host
 
-# Some changes crash fsck.f2fs itself. The number and the output differ then:
-# Linux reports a signal, and Windows an NTSTATUS or 3 for abort().
-function Get-Exit([int]$Code, [switch]$Linux) {
-    ($Linux ? ($Code -gt 128 -and $Code -lt 160) : ($Code -lt 0 -or $Code -eq 3)) ? 'crash' : "$Code"
-}
 $results = foreach ($case in $cases) {
     $name = $case.Split(';')[0]
     $windows = [IO.File]::ReadAllLines("$shared\$name.windows")

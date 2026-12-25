@@ -1,4 +1,4 @@
-# Checks that both tools refuse everything but regular image files.
+# Checks that all tools refuse everything but regular image files.
 #
 # No existing disk or volume is named here. The paths are refused by their
 # form, before anything is opened, so names that lead nowhere show it as well:
@@ -30,10 +30,21 @@ function Test-Tool([string]$Tool, [string]$Arguments, [int]$Exit, [string]$Patte
     }
 }
 
+$others = [ordered]@{
+    'dump.f2fs' = '-r -f'; 'resize.f2fs' = '-F'; 'defrag.f2fs' = '-d 0'; 'sload.f2fs' = '-f folder'
+    'f2fslabel' = ''; 'inject.f2fs' = '--sb 0 --mb magic --val 0'
+}
 function Test-Refusal([string]$Path, [string]$Pattern, [string]$Title = $Path) {
     Test-Tool 'mkfs.f2fs' "-f $Path" 255 $Pattern $Title
     Test-Tool 'fsck.f2fs' "-f $Path" 8 $Pattern $Title
+    foreach ($tool in $others.Keys) {
+        # dump.f2fs only reads, so it does not mind what others do with a file.
+        # It also does not look first whether the file is there.
+        if ($tool -eq 'dump.f2fs' -and $Title -match '^(busy|missing|img \(read-only)') { continue }
+        Test-Tool $tool "$($others[$tool]) $Path $($tool -eq 'f2fslabel' ? 'x' : '')".Trim() 255 $Pattern $Title
+    }
 }
+$null = New-Item -ItemType Directory -Force "$work\folder"
 
 $refused = 'is not a regular file\. Only image files are supported'
 # A letter without a drive
@@ -47,6 +58,13 @@ $names = @(
     '\\.\CdRom99', '\\.\pipe\f2fs-none', '\\.\NUL', 'NUL'
 )
 foreach ($name in $names) { Test-Refusal $name $refused }
+# Neither do dump.f2fs and sload.f2fs use them for files outside of the image.
+New-Image "$work\img"
+Test-Tool 'mkfs.f2fs' '-f img' 0 'Info: format successful'
+foreach ($name in $names | Where-Object { $_ -ne "${free}:" }) {
+    Test-Tool 'dump.f2fs' "-r -f -o $name img" 1 'is not the path of a file or folder'
+    foreach ($option in '-f', '-p', '-C') { Test-Tool 'sload.f2fs' "$option $name img" 1 'is not the path of a file or folder' }
+}
 # Windows itself does not open these.
 Test-Refusal 'CON' 'Cannot open CON'
 
@@ -89,6 +107,7 @@ foreach ($super in 1024, 5120) {
 }
 $stream.Dispose()
 Test-Tool 'fsck.f2fs' '-f first' 255 '\\\\\.\\PhysicalDrive99 is not a regular file'
+foreach ($tool in $others.Keys) { Test-Tool $tool "$($others[$tool]) first".Trim() 255 '\\\\\.\\PhysicalDrive99 is not a regular file' }
 
 # Forms of a path that do lead to a regular file
 $long = (New-Item -ItemType Directory -Force "$work\$('n' * 200)").FullName
@@ -101,22 +120,25 @@ if (Test-Path $share) { $paths += $share } else { Write-Host 'Skipped the networ
 foreach ($path in $paths) {
     Test-Tool 'mkfs.f2fs' "-f $path" 0 'Info: format successful'
     Test-Tool 'fsck.f2fs' "-f $path" 0 'Done: '
+    Test-Tool 'f2fslabel' $path 0 'Info: volume label = '
 }
 
 # A read-only image can be checked, but neither repaired nor formatted.
 $before = [F2fsTestFile]::Hash("$work\img")
 Set-ItemProperty "$work\img" IsReadOnly $true
 Test-Tool 'fsck.f2fs' 'img' 0 'Done: ' 'img (read-only)'
+Test-Tool 'dump.f2fs' '-i 3 -N img' 0 'Done: ' 'img (read-only)'
+Test-Tool 'f2fslabel' 'img' 0 'Info: volume label = ' 'img (read-only)'
 Test-Refusal 'img' 'Failed to open the device' 'img (read-only)'
 Set-ItemProperty "$work\img" IsReadOnly $false
 if ([F2fsTestFile]::Hash("$work\img") -ne $before) { $failed++; Write-Host 'FAILED: a read-only image changed' }
 
-# fsck.f2fs goes by its name. The other names mean tools that are not there yet.
-Copy-Item "$Tools\fsck.f2fs.exe" "$work\resize.f2fs.exe"
-$code = & $run "$work\resize.f2fs.exe" $work 'img' '' "$work\out.txt"
-if ($code -ne 1 -or [IO.File]::ReadAllText("$work\out.txt") -notmatch 'not supported on Windows yet') {
+# The programs go by their names.
+Copy-Item "$Tools\fsck.f2fs.exe" "$work\other.exe"
+$code = & $run "$work\other.exe" $work 'img' '' "$work\out.txt"
+if ([IO.File]::ReadAllText("$work\out.txt") -notmatch 'Wrong program') {
     $failed++
-    Write-Host 'FAILED: resize.f2fs.exe'
+    Write-Host "FAILED: other.exe ($code)"
 }
 
 if ($failed) { throw "$failed checks failed." }
