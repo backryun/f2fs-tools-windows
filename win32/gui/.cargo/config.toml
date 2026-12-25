@@ -1,0 +1,3 @@
+# No DLL of the C runtime, like mkfs.f2fs and fsck.f2fs
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro"]

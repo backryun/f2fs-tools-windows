@@ -1,2 +1,7 @@
 /build/
 /gui/target/
+# The original ignores all names with a dot in front.
+!/gui/.cargo/
+# Rules of the original that also match this file
+!/gui/.cargo/
+!/gui/.cargo/config.toml
