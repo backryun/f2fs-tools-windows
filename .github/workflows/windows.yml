@@ -1,4 +1,4 @@
-# Builds and tests the programs for Windows. ci.yml is the one of the original.
+# Builds and tests the programs for Windows.
 name: Windows
 
 on:
