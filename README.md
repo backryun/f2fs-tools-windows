@@ -1,8 +1,9 @@
 # f2fs-tools for Windows
 
 `mkfs.f2fs` and `fsck.f2fs` as native Windows programs, built with Visual
-Studio (MSVC). The code is [f2fs-tools][upstream] with a small set of changes on
-top; the original [README](README) describes the tools themselves.
+Studio (MSVC), and a window for both, written in Rust. The code of the tools is
+[f2fs-tools][upstream] with a small set of changes on top; the original
+[README](README) describes the tools themselves.
 
 **Only image files are supported so far.** Disks, volumes and all other devices
 are refused before anything is read or written.
@@ -12,17 +13,35 @@ are refused before anything is read or written.
 ## Building
 
 Needed are Visual Studio with the "Desktop development with C++" workload, a
-Windows SDK, and PowerShell 7. MinGW, Cygwin and WSL are not needed.
+Windows SDK, PowerShell 7, and [Rust](https://rustup.rs) for the window. MinGW,
+Cygwin and WSL are not needed.
 
 ```powershell
 .\win32\build.ps1
 ```
 
-This puts `mkfs.f2fs.exe` and `fsck.f2fs.exe` (x64) into `win32\build`. They
+This puts `mkfs.f2fs.exe`, `fsck.f2fs.exe` and `f2fs-gui.exe` (x64) into
+`win32\build`. With `-NoGui` it builds only the first two, without Rust. They
 only use DLLs that are part of Windows. Version 1903 of Windows 10 or later is
 needed for file names and labels outside the ANSI code page.
 
-## Using
+## The window
+
+`f2fs-gui.exe` runs the two tools, which must be in the same folder, and shows
+their output. It has a field for every option of both, with the option as it is
+written on the command line, and shows the command that it is going to run.
+
+- It creates image files, asks before it formats one, and shows the questions
+  of `fsck.f2fs` as buttons.
+- Options that cannot work with image files on Windows are shown but disabled:
+  `-m`, `-Z` and `-S` of `mkfs.f2fs`, `-H` and `-S` of `fsck.f2fs`.
+- `-O` of `fsck.f2fs` has fields for `encrypt` and `casefold`. It accepts the
+  other features too, but does nothing with them.
+- The tools run in the folder of the image. Additional files (`-c`) from that
+  folder are stored without a path, so the folder can be moved as a whole.
+- It is in English or Korean, like Windows. `--lang en` or `--lang ko` chooses.
+
+## The command line
 
 `mkfs.f2fs` formats an existing file, so create one of the wanted size first:
 
@@ -67,6 +86,16 @@ be the same.
 .\win32\tests\refuse-devices.ps1
 ```
 
+The window has its own tests, which do not need Linux. The first ones compare its
+fields with the options in the C sources, so an option that a new version adds
+is not forgotten. `gui.ps1` operates the window, changes every field, and
+formats, checks and repairs images with it.
+
+```powershell
+cargo test --manifest-path win32\gui\Cargo.toml
+.\win32\tests\gui.ps1
+```
+
 `compare-fsck.ps1` checks and repairs copies of an image that are healthy, that
 `inject.f2fs` broke, or that have random changes. `fixed-time.c` tells how to
 make the library it needs. The Linux tools run in a namespace with an empty
@@ -95,4 +124,6 @@ Then build, and run the tests against a Linux build of the new version.
 
 GPL-2.0, with some files also under the LGPL-2.1, as in the original: see
 [COPYING](COPYING). The files in `win32` are under the GPL-2.0. Files of the
-original that were changed say so at the top.
+original that were changed say so at the top. The window also contains
+[windows-sys](https://github.com/microsoft/windows-rs) and the Rust standard
+library, both used under the MIT license.
