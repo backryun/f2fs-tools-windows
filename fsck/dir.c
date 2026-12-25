@@ -558,6 +558,13 @@ static void init_inode_block(struct f2fs_sb_info *sbi,
 		node_blk->i.i_inline |= F2FS_EXTRA_ATTR;
 		node_blk->i.i_extra_isize = cpu_to_le16(calc_extra_isize());
 	}
+	/*
+	 * Without a size, all addresses are used for data, and the check at the
+	 * end of sload.f2fs takes the last ones away again for the attributes.
+	 */
+	if (c.func == SLOAD && c.feature & F2FS_FEATURE_FLEXIBLE_INLINE_XATTR)
+		node_blk->i.i_inline_xattr_size =
+			cpu_to_le16(DEFAULT_INLINE_XATTR_ADDRS);
 
 	set_file_temperature(sbi, node_blk, de->name);
 
