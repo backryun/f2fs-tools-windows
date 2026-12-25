@@ -26,5 +26,7 @@ fn main() {
         _ => unsafe { GetUserDefaultUILanguage() & 0x3ff == KOREAN },
     };
     options::use_korean(korean);
+    // For the output of the tools. Nothing else runs yet that could read it.
+    unsafe { std::env::set_var("F2FS_LANG", if korean { "ko" } else { "en" }) };
     window::run();
 }

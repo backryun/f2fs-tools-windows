@@ -161,6 +161,12 @@ static inline __declspec(noreturn) void f2fs_exit(int status)
 }
 #define exit(status) f2fs_exit(status)
 
+/* korean.c: the same output, or in Korean with F2FS_LANG=ko */
+int f2fs_printf(const char *format, ...);
+int f2fs_fprintf(FILE *file, const char *format, ...);
+#define printf f2fs_printf
+#define fprintf f2fs_fprintf
+
 /* compat.c has the real main(), which prepares the console first. */
 #define main f2fs_main
 int f2fs_main(int argc, char *argv[]);

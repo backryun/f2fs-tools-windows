@@ -6,7 +6,7 @@
 
 use crate::command::{self, Value};
 use crate::image;
-use crate::options::{Kind, Opt, TOOLS, Text, Tool};
+use crate::options::{Kind, Opt, TOOLS, Text, Tool, is_korean};
 use crate::process::{self, Running, wide};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
@@ -62,6 +62,11 @@ const PREVIEW_TIMER: usize = 2;
 
 /// The questions of the tools end with one of these.
 const QUESTIONS: [&[u8]; 2] = [b"[Y/N] ", b"[y/n]"];
+/// What the tools print when an option is wrong, when dump.f2fs cannot write a
+/// file, and when sload.f2fs cannot read one
+pub const USAGE: Text = Text("\nUsage:", "\n사용법:");
+pub const NOT_DUMPED: Text = Text("\tError: Cannot dump ", "\t오류: 꺼낼 수 없음: ");
+pub const NOT_LOADED: Text = Text("Skip: Fail to open", "건너뜀: 열 수 없음");
 /// Characters that stay in the output field. Saving always gives all of it.
 const LOG_LIMIT: i32 = 2_000_000;
 
@@ -866,8 +871,18 @@ impl App {
             let normal = CreateFontIndirectW(&metrics.lfMessageFont);
             let mut fixed = metrics.lfMessageFont;
             fixed.lfFaceName = [0; 32];
-            let name = wide("Consolas");
+            fixed.lfCharSet = DEFAULT_CHARSET;
+            fixed.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+            // Consolas has no Hangul, so the columns of the tools would not
+            // line up. The lines of DotumChe are close to each other.
+            let (name, size) = if is_korean() {
+                ("DotumChe", 13)
+            } else {
+                ("Consolas", 12)
+            };
+            let name = wide(name);
             fixed.lfFaceName[..name.len()].copy_from_slice(&name);
+            fixed.lfHeight = fixed.lfHeight * size / 12;
             [normal, CreateFontIndirectW(&fixed)]
         };
         unsafe extern "system" fn set(window: HWND, font: LPARAM) -> i32 {
@@ -1178,7 +1193,10 @@ impl App {
         if let Some(code) = exit_code {
             unsafe { KillTimer(self.main, POLL_TIMER) };
             let output = self.output.borrow();
-            let has = |text: &[u8]| output.windows(text.len()).any(|part| part == text);
+            let has = |text: Text| {
+                let text = text.get().as_bytes();
+                output.windows(text.len()).any(|part| part == text)
+            };
             let result = match (tool, code) {
                 _ if stopped => Text("Stopped", "중지함").get().into(),
                 (None, _) => String::new(),
@@ -1665,7 +1683,7 @@ pub fn readable(output: &[u8]) -> String {
 
 /// What an exit code means. Some of it is only in the output, which `has` looks
 /// through.
-fn result(tool: Tool, code: u32, has: impl Fn(&[u8]) -> bool) -> String {
+fn result(tool: Tool, code: u32, has: impl Fn(Text) -> bool) -> String {
     let meaning = match (tool, code) {
         (_, 0xc000_0000..) => {
             return Text("The program crashed ({})", "프로그램이 비정상 종료됨 ({})")
@@ -1673,17 +1691,17 @@ fn result(tool: Tool, code: u32, has: impl Fn(&[u8]) -> bool) -> String {
                 .replace("{}", &format!("{code:#x}"));
         }
         // fsck.f2fs has the same exit code for a wrong option and a repair.
-        (_, 1) if has(b"\nUsage:") => Text("An option is wrong", "옵션이 잘못됨"),
+        (_, 1) if has(USAGE) => Text("An option is wrong", "옵션이 잘못됨"),
         (Tool::Mkfs, 0) => Text("Formatted", "포맷 완료"),
         (Tool::Fsck, 0) => Text("No errors reported", "보고된 오류 없음"),
         (Tool::Fsck, 1) => Text("Errors were corrected", "오류를 고침"),
         (Tool::Fsck, 4) => Text("Errors were left uncorrected", "고치지 않은 오류가 있음"),
         (Tool::Fsck, 8) => Text("The check could not be done", "검사하지 못함"),
-        (Tool::Dump, 255) if has(b"\tError: Cannot dump ") => {
+        (Tool::Dump, 255) if has(NOT_DUMPED) => {
             Text("Some files are missing", "꺼내지 못한 파일이 있음")
         }
         // It checks the volume at the end, which can add something.
-        (Tool::Sload, 0 | 1) if has(b"Skip: Fail to open") => {
+        (Tool::Sload, 0 | 1) if has(NOT_LOADED) => {
             Text("Some files were left out", "넣지 못한 파일이 있음")
         }
         (Tool::Sload, 0 | 1) => Text("Loaded", "넣기 완료"),

@@ -7,8 +7,8 @@
 use crate::command::{self, Value};
 use crate::image;
 use crate::options::{Kind, Opt, TOOLS, Tool};
-use crate::window::readable;
-use std::collections::BTreeMap;
+use crate::window::{NOT_DUMPED, NOT_LOADED, USAGE, readable};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -449,4 +449,135 @@ fn images_only_grow() {
     assert_eq!(fs::metadata(&path).unwrap().len(), 5 << 20);
     assert!(image::enlarge(&folder.0.join("missing.img"), 512).is_err());
     assert!(!folder.0.join("missing.img").exists());
+}
+
+/// The strings of a C source as they are written there, with neighbours joined
+fn literals(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut current: Option<String> = None;
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let quoted = |quote: char| {
+            let mut escaped = false;
+            1 + rest[1..]
+                .find(|letter| {
+                    let end = letter == quote && !escaped;
+                    escaped = letter == '\\' && !escaped;
+                    end
+                })
+                .unwrap()
+        };
+        let mut length = first.len_utf8();
+        if rest.starts_with("/*") {
+            length = rest.find("*/").unwrap() + 2;
+        } else if rest.starts_with("//") {
+            length = rest.find('\n').unwrap_or(rest.len());
+        } else if first == '"' {
+            length = quoted('"') + 1;
+            current
+                .get_or_insert_default()
+                .push_str(&rest[1..length - 1]);
+        } else if first.is_ascii_alphanumeric() || first == '_' {
+            length = rest
+                .find(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_')
+                .unwrap_or(rest.len());
+            match (&mut current, &rest[..length]) {
+                (Some(text), "PRIu64") => text.push_str("llu"),
+                (Some(text), "PRIx64") => text.push_str("llx"),
+                (Some(text), "PRId64") => text.push_str("lld"),
+                (Some(text), "PRIu32") => text.push('u'),
+                (Some(text), "PRENTPOS") => text.push_str("%s %d"),
+                // Nothing in the build for Windows
+                (Some(_), "THOUSANDS") => (),
+                _ => found.extend(current.take()),
+            }
+        } else if !first.is_whitespace() && !rest.starts_with("\\\n") {
+            if first == '\'' {
+                length = quoted('\'') + 1;
+            }
+            found.extend(current.take());
+        }
+        rest = &rest[length..];
+    }
+    found.extend(current);
+    found
+}
+
+/// The values that printf() fills in
+fn values(format: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = format;
+    while let Some(start) = rest.find('%') {
+        let end = start
+            + 2
+            + rest[start + 1..]
+                .find(|c| "%diouxXcsfgp".contains(c))
+                .unwrap();
+        found.push(rest[start..end].replace('~', ""));
+        rest = &rest[end..];
+    }
+    found.retain(|value| value != "%%");
+    found
+}
+
+/// Whether the Korean messages belong to messages that the tools still have
+#[test]
+fn korean_messages_fit_the_sources() {
+    let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut sources = BTreeSet::new();
+    for folder in ["fsck", "include", "lib", "mkfs", "win32"] {
+        for entry in fs::read_dir(top.join(folder)).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if name != "korean.c" && (name.ends_with(".c") || name.ends_with(".h")) {
+                sources.extend(literals(&source(&format!("{folder}/{name}"))));
+            }
+        }
+    }
+    let korean = source("win32/korean.c");
+    let table = |name: &str| {
+        let texts = literals(between(&korean, &format!("{name}[][2] = {{"), "\n};"));
+        assert!(texts.len() > 20 && texts.len() % 2 == 0);
+        texts
+            .chunks(2)
+            .map(|pair| (pair[0].clone(), pair[1].clone()))
+            .collect::<Vec<_>>()
+    };
+    let messages = table("messages");
+    let mut seen = BTreeSet::new();
+    for (english, korean) in &messages {
+        assert!(seen.insert(english), "twice: {english}");
+        // What the macros for messages add
+        let known = ["", "[%s:%d] ", "[%s:%4d] ", " --> ", "[ERROR] %s:%d:%s:: "]
+            .iter()
+            .filter_map(|start| english.strip_prefix(start))
+            .any(|text| {
+                sources.contains(text)
+                    || text
+                        .strip_suffix("\\n")
+                        .is_some_and(|text| sources.contains(text))
+            });
+        assert!(known, "not in the sources: {english}");
+        assert_eq!(values(english), values(korean), "{english}");
+        for end in ["\\n", "[Y/N] ", "[y/n]"] {
+            assert_eq!(english.ends_with(end), korean.ends_with(end), "{english}");
+        }
+        if korean.contains("%~") {
+            assert!(values(korean).len() <= 2 && values(korean).iter().all(|value| value == "%s"));
+        }
+    }
+    for (english, _) in table("words") {
+        assert!(sources.contains(&english), "not in the sources: {english}");
+    }
+    // The window looks for these in both languages.
+    for text in [USAGE, NOT_DUMPED, NOT_LOADED] {
+        let escape = |text: &str| text.replace('\n', "\\n").replace('\t', "\\t");
+        let (english, korean) = (escape(text.0), escape(text.1));
+        let found = messages
+            .iter()
+            .filter(|message| message.0.starts_with(&english));
+        assert!(found.clone().count() > 0, "{english}");
+        for message in found {
+            assert!(message.1.starts_with(&korean), "{}", message.1);
+        }
+    }
 }

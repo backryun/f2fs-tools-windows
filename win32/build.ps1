@@ -39,7 +39,7 @@ if (Test-Path (Join-Path $top '.git')) {
 $major, $minor = $version.Split('.')[0, 1]
 
 $common = 'lib\libf2fs.c', 'lib\libf2fs_io.c', 'lib\libf2fs_zoned.c', 'lib\nls_utf8.c',
-    'win32\compat.c', 'win32\getopt.c', 'win32\image.c'
+    'win32\compat.c', 'win32\getopt.c', 'win32\image.c', 'win32\korean.c'
 $programs = [ordered]@{
     'mkfs.f2fs' = 'mkfs\f2fs_format_main.c', 'mkfs\f2fs_format.c', 'mkfs\f2fs_format_utils.c'
     'fsck.f2fs' = @('main', 'fsck', 'dump', 'mount', 'defrag', 'resize', 'node', 'segment', 'dir',

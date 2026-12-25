@@ -14,17 +14,17 @@ pub fn use_korean(korean: bool) {
     KOREAN.store(korean, Ordering::Relaxed);
 }
 
+pub fn is_korean() -> bool {
+    KOREAN.load(Ordering::Relaxed)
+}
+
 /// A text in English and Korean
 #[derive(Clone, Copy)]
 pub struct Text(pub &'static str, pub &'static str);
 
 impl Text {
     pub fn get(self) -> &'static str {
-        if KOREAN.load(Ordering::Relaxed) {
-            self.1
-        } else {
-            self.0
-        }
+        if is_korean() { self.1 } else { self.0 }
     }
 }
 

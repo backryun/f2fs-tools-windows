@@ -8,8 +8,8 @@
 [CmdletBinding()]
 param(
     [string]$Tools = (Join-Path $PSScriptRoot '..\build'),
-    [ValidateSet('mkfs', 'fsck', 'others', 'images', 'files', 'tools')]
-    [string[]]$Part = ('mkfs', 'fsck', 'others', 'images', 'files', 'tools')
+    [ValidateSet('mkfs', 'fsck', 'others', 'images', 'files', 'tools', 'korean')]
+    [string[]]$Part = ('mkfs', 'fsck', 'others', 'images', 'files', 'tools', 'korean')
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
 if (!('F2fsWindow' -as [type])) {
@@ -102,7 +102,7 @@ $Tools = (Resolve-Path -LiteralPath $Tools).ProviderPath
 
 if ($Part.Count -gt 1) {
     $script = $PSCommandPath
-    $results = $Part | ForEach-Object -ThrottleLimit 6 -Parallel {
+    $results = $Part | ForEach-Object -ThrottleLimit 7 -Parallel {
         try { & $using:script -Tools $using:Tools -Part $_ } catch { "FAILED $_"; $_.ScriptStackTrace }
     }
     $results
@@ -181,7 +181,7 @@ function Select-File([string]$Path) {
     [F2fsWindow]::SetText($name, $Path)
     Close-Dialog $dialog 1
 }
-function Wait-Done { $null = Wait-For { (Get-Text status).Contains('(exit code') } 'the end of a tool' 40 }
+function Wait-Done { $null = Wait-For { (Get-Text status) -match '\((exit code|종료 코드) ' } 'the end of a tool' 40 }
 function Start-Run {
     $null = Wait-For { [F2fsWindow]::IsWindowEnabled((Get-Control run)) } 'the button to start'
     # Not to take the last result for the next one
@@ -542,14 +542,51 @@ function Test-Tools {
     'tools: loaded, dumped, labelled, enlarged, resized, moved, broken and repaired one image'
 }
 
+# The output of the tools is in Korean as well, and is still understood.
+function Test-Korean {
+    $path = Join-Path $folder 'disk.img'
+    [F2fsTestFile]::Create($path, 128MB).Dispose()
+    $null = & (Join-Path $Tools 'mkfs.f2fs.exe') $path
+    $english = & (Join-Path $Tools 'inject.f2fs.exe') --node --mb i_links --nid 3 --val 9 $path
+    Test-Equal 'English on the command line' $true (($english -join "`n").Contains('Info: inject inode i_links of nid 3'))
+    Set-Text image $path
+
+    Show-Page fsck
+    Start-Run
+    $null = Wait-For { [F2fsWindow]::IsWindowVisible((Get-Control yes)) } 'the question of fsck.f2fs' 30
+    Test-Equal 'question in Korean' '이 볼륨을 복구할까요? [Y/N]' (Get-Text status).Trim()
+    Push yes
+    Wait-Done
+    Test-Equal 'result in Korean' '오류를 고침 (종료 코드 1)' (Get-Text status)
+    $log = Get-Text log
+    foreach ($text in '실제 링크: ', '[복구] (', '[FSCK] SIT의 유효 블록 비트맵 검사 ', ' [정상]') {
+        Test-Equal "$text in the output" $true $log.Contains($text)
+    }
+    Test-Equal 'nothing in English' '' ([regex]::Matches($log, '(?m)^\s*(Info|Error|\[(ASSERT|FIX|Ok))\b.*') -join "`n")
+
+    # Both are found in the output, and not in the exit code.
+    Show-Page dump
+    [F2fsWindow]::Click((Get-Field '-r'))
+    [F2fsWindow]::Click((Get-Field '-f'))
+    [F2fsWindow]::SetText((Get-Field '-o'), (Join-Path $folder 'missing\out'))
+    Start-Check
+    Test-Equal 'result without a folder' '꺼내지 못한 파일이 있음 (종료 코드 255)' (Get-Text status)
+    Show-Page fsck
+    [F2fsWindow]::SetText(($fields | Where-Object { [F2fsWindow]::Name($_) -eq '그 밖의 인수' }), '--none')
+    Start-Check
+    Test-Equal 'result of a wrong option' '옵션이 잘못됨 (종료 코드 1)' (Get-Text status)
+    'korean: question, output and results in Korean'
+}
+
 $folder = New-WorkFolder 'gui'
-$process = Start-Process (Join-Path $Tools 'f2fs-gui.exe') -ArgumentList '--lang', 'en' -PassThru
+$process = Start-Process (Join-Path $Tools 'f2fs-gui.exe') -ArgumentList '--lang', ($Part -eq 'korean' ? 'ko' : 'en') -PassThru
 try {
     $window = Wait-For { $found = [F2fsWindow]::Top($process.Id, 'F2fsTools'); if ($found -ne 0) { $found } } 'the window'
     switch ($Part) {
         images { Test-Images }
         files { Test-Files }
         tools { Test-Tools }
+        korean { Test-Korean }
         others { foreach ($tool in $tabs[2..7]) { Test-Fields $tool } }
         default { Test-Fields $_ }
     }
