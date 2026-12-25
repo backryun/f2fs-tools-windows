@@ -50,7 +50,7 @@ $compile = @(
     "/DF2FS_MAJOR_VERSION=$major", "/DF2FS_MINOR_VERSION=$minor"
     '/Iwin32', '/Iinclude', '/FIcompat.h'
 )
-$link = '/NOLOGO', '/INCREMENTAL:NO', '/OPT:REF', '/OPT:ICF', '/GUARD:CF', '/DEBUG', '/Brepro',
+$link = '/NOLOGO', '/INCREMENTAL:NO', '/OPT:REF', '/OPT:ICF', '/GUARD:CF', '/DEBUG', '/Brepro', '/PDBALTPATH:%_PDB%',
     '/MANIFEST:EMBED', '/MANIFESTINPUT:win32\utf8.manifest', 'bcrypt.lib'
 
 $objects = Join-Path $OutDir 'obj'
